@@ -63,9 +63,9 @@ def zarejestruj_zolnierza(
             detail="Wskazana jednostka wojskowa nie istnieje",
         )
 
-    for pole, identyfikator in (
-        ("przełożony", dane.id_przelozonego),
-        ("zastępca", dane.id_zastepcy),
+    for nazwa, forma, identyfikator in (
+        ("przełożony", "przełożonym", dane.id_przelozonego),
+        ("zastępca", "zastępcą", dane.id_zastepcy),
     ):
         if identyfikator is None:
             continue
@@ -73,13 +73,28 @@ def zarejestruj_zolnierza(
         if identyfikator == dane.id_zolnierza:
             raise HTTPException(
                 status_code=422,
-                detail=f"Żołnierz nie może być własnym {pole}m",
+                detail=f"Żołnierz nie może być własnym {forma}",
             )
 
         if s.get(Zolnierz, identyfikator) is None:
             raise HTTPException(
                 status_code=422,
-                detail=f"Nie istnieje wskazany {pole}",
+                detail=f"Nie istnieje wskazany {nazwa}",
+            )
+
+        if identyfikator is None:
+            continue
+
+        if identyfikator == dane.id_zolnierza:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Żołnierz nie może być własnym {forma}",
+            )
+
+        if s.get(Zolnierz, identyfikator) is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Nie istnieje wskazany {nazwa}",
             )
 
     zolnierz = Zolnierz(**dane.model_dump())

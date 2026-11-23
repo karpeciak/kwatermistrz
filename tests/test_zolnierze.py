@@ -238,3 +238,83 @@ def test_duplikat_po_usunieciu_spacji():
 
         assert pierwszy.status_code == 201
         assert drugi.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "pole,oczekiwany_tekst",
+    [
+        ("id_przelozonego", "przełożonym"),
+        ("id_zastepcy", "zastępcą"),
+    ],
+)
+def test_samodzielne_powiazanie_z_czytelnym_komunikatem(pole, oczekiwany_tekst):
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        dane = {
+            **DANE,
+            pole: DANE["id_zolnierza"],
+        }
+
+        odpowiedz = klient.post("/zolnierze", json=dane)
+
+        assert odpowiedz.status_code == 422
+        assert oczekiwany_tekst in odpowiedz.json()["detail"]
+
+    with sesja() as s:
+        assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
+
+
+@pytest.mark.parametrize(
+    "pole,oczekiwany_tekst",
+    [
+        ("id_przelozonego", "przełożony"),
+        ("id_zastepcy", "zastępca"),
+    ],
+)
+def test_nieistniejace_powiazanie_z_czytelnym_komunikatem(pole, oczekiwany_tekst):
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        dane = {
+            **DANE,
+            pole: "ZOL-9999",
+        }
+
+        odpowiedz = klient.post("/zolnierze", json=dane)
+
+        assert odpowiedz.status_code == 422
+        assert oczekiwany_tekst in odpowiedz.json()["detail"]
+
+    with sesja() as s:
+        assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
+
+
+def test_normalizacja_identyfikatorow_powiazan_sluzbowych():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        dane = {
+            **DANE,
+            "id_jednostki": "  JW-1001  ",
+            "id_przelozonego": "  ZOL-001  ",
+            "id_zastepcy": "  ZOL-002  ",
+        }
+
+        odpowiedz = klient.post("/zolnierze", json=dane)
+
+        assert odpowiedz.status_code == 201
+
+        wynik = odpowiedz.json()
+
+        assert wynik["id_jednostki"] == "JW-1001"
+        assert wynik["id_przelozonego"] == "ZOL-001"
+        assert wynik["id_zastepcy"] == "ZOL-002"
+
+    with sesja() as s:
+        zolnierz = s.get(Zolnierz, DANE["id_zolnierza"])
+
+        assert zolnierz is not None
+        assert zolnierz.id_jednostki == "JW-1001"
+        assert zolnierz.id_przelozonego == "ZOL-001"
+        assert zolnierz.id_zastepcy == "ZOL-002"
