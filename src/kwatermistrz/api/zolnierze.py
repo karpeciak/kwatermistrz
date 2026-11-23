@@ -1,0 +1,84 @@
+"""API rejestracji żołnierzy – S22IT1S0P2-8."""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..models import Jednostka, Zolnierz
+from .schemas import ZolnierzOut
+from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji
+
+router = APIRouter(
+    prefix="/zolnierze",
+    tags=["Żołnierze"],
+    dependencies=[
+        Depends(uzytkownik_sesji),
+        Depends(chron_formularze),
+    ],
+)
+
+
+class ZolnierzIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    id_zolnierza: str = Field(min_length=1, max_length=20, pattern=r"^\S+$")
+    stopien: str = Field(min_length=1, max_length=30)
+    imie_nazwisko: str = Field(min_length=1, max_length=120)
+    id_jednostki: str = Field(min_length=1, max_length=20, pattern=r"^\S+$")
+
+    pododdzial: str | None = Field(default=None, max_length=100)
+    funkcja: str | None = Field(default=None, max_length=100)
+    id_przelozonego: str | None = Field(default=None, max_length=20)
+    id_zastepcy: str | None = Field(default=None, max_length=20)
+
+
+@router.post("", response_model=ZolnierzOut, status_code=201)
+def zarejestruj_zolnierza(
+    dane: ZolnierzIn,
+    s: Session = Depends(get_sesja),
+):
+    if s.get(Zolnierz, dane.id_zolnierza) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Żołnierz o podanym identyfikatorze już istnieje",
+        )
+
+    if s.get(Jednostka, dane.id_jednostki) is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Wskazana jednostka wojskowa nie istnieje",
+        )
+
+    for pole, identyfikator in (
+        ("przełożony", dane.id_przelozonego),
+        ("zastępca", dane.id_zastepcy),
+    ):
+        if identyfikator is None:
+            continue
+
+        if identyfikator == dane.id_zolnierza:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Żołnierz nie może być własnym {pole}m",
+            )
+
+        if s.get(Zolnierz, identyfikator) is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Nie istnieje wskazany {pole}",
+            )
+
+    zolnierz = Zolnierz(**dane.model_dump())
+    s.add(zolnierz)
+
+    try:
+        s.flush()
+    except IntegrityError as exc:
+        s.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Nie udało się zapisać żołnierza z powodu konfliktu danych",
+        ) from exc
+
+    return zolnierz
