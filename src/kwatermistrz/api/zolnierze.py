@@ -1,7 +1,7 @@
 """API rejestracji żołnierzy – S22IT1S0P2-8."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,19 @@ class ZolnierzIn(BaseModel):
     funkcja: str | None = Field(default=None, max_length=100)
     id_przelozonego: str | None = Field(default=None, max_length=20)
     id_zastepcy: str | None = Field(default=None, max_length=20)
+
+    @field_validator(
+        "pododdzial",
+        "funkcja",
+        "id_przelozonego",
+        "id_zastepcy",
+        mode="before",
+    )
+    @classmethod
+    def normalizuj_pola_opcjonalne(cls, wartosc: str | None) -> str | None:
+        if isinstance(wartosc, str) and not wartosc.strip():
+            return None
+        return wartosc
 
 
 @router.post("", response_model=ZolnierzOut, status_code=201)

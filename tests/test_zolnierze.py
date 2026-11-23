@@ -150,3 +150,91 @@ def test_rejestracja_wymaga_csrf():
 
     with sesja() as s:
         assert s.get(Zolnierz, "ZOL-8090") is None
+
+
+@pytest.mark.parametrize(
+    "pole,wartosc",
+    [
+        ("id_zolnierza", "   "),
+        ("id_zolnierza", "ZOL 999"),
+        ("id_zolnierza", "X" * 21),
+        ("stopien", "   "),
+        ("stopien", "X" * 31),
+        ("imie_nazwisko", "   "),
+        ("imie_nazwisko", "X" * 121),
+        ("id_jednostki", "   "),
+        ("id_jednostki", "JW 1001"),
+        ("id_jednostki", "X" * 21),
+    ],
+)
+def test_walidacja_nieprawidlowych_wartosci(pole, wartosc):
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        dane = {**DANE, pole: wartosc}
+
+        odpowiedz = klient.post("/zolnierze", json=dane)
+
+        assert odpowiedz.status_code == 422
+
+
+def test_usuwanie_zbednych_spacji():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        dane = {
+            **DANE,
+            "id_zolnierza": "  ZOL-8090  ",
+            "stopien": "  kpr.  ",
+            "imie_nazwisko": "  Jan Testowy  ",
+        }
+
+        odpowiedz = klient.post("/zolnierze", json=dane)
+
+        assert odpowiedz.status_code == 201
+        assert odpowiedz.json()["id_zolnierza"] == "ZOL-8090"
+        assert odpowiedz.json()["stopien"] == "kpr."
+        assert odpowiedz.json()["imie_nazwisko"] == "Jan Testowy"
+
+
+def test_puste_pola_opcjonalne():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        dane = {
+            **DANE,
+            "pododdzial": "   ",
+            "funkcja": "   ",
+            "id_przelozonego": "   ",
+            "id_zastepcy": "   ",
+        }
+
+        odpowiedz = klient.post("/zolnierze", json=dane)
+
+        assert odpowiedz.status_code == 201
+        assert odpowiedz.json()["id_przelozonego"] is None
+        assert odpowiedz.json()["id_zastepcy"] is None
+
+    with sesja() as s:
+        zolnierz = s.get(Zolnierz, "ZOL-8090")
+        assert zolnierz is not None
+        assert zolnierz.pododdzial is None
+        assert zolnierz.funkcja is None
+
+
+def test_duplikat_po_usunieciu_spacji():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+
+        pierwszy = klient.post("/zolnierze", json=DANE)
+
+        drugi = klient.post(
+            "/zolnierze",
+            json={
+                **DANE,
+                "id_zolnierza": "  ZOL-8090  ",
+            },
+        )
+
+        assert pierwszy.status_code == 201
+        assert drugi.status_code == 409
