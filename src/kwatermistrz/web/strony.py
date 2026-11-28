@@ -575,13 +575,35 @@ def dodaj_zolnierza(
     try:
         dane = ZolnierzIn.model_validate(formularz)
         zarejestruj_zolnierza(dane, s)
-    except ValidationError:
+    except ValidationError as exc:
+        blad = exc.errors()[0]
+        etykiety = {
+            "id_zolnierza": "Identyfikator żołnierza",
+            "stopien": "Stopień",
+            "imie_nazwisko": "Imię i nazwisko",
+            "id_jednostki": "Jednostka",
+            "pododdzial": "Pododdział",
+            "funkcja": "Funkcja",
+            "id_przelozonego": "Przełożony",
+            "id_zastepcy": "Zastępca",
+        }
+        etykieta = etykiety.get(blad["loc"][0], "Formularz")
+        if blad["type"] == "string_pattern_mismatch":
+            przyczyna = "wpisz identyfikator bez spacji."
+        elif blad["type"] in ("missing", "string_too_short"):
+            przyczyna = "uzupełnij to pole."
+        elif blad["type"] == "string_too_long":
+            limit = blad["ctx"]["max_length"]
+            przyczyna = f"możesz wpisać najwyżej {limit} znaków."
+        else:
+            przyczyna = "sprawdź wpisaną wartość."
+
         return _widok_zolnierzy(
             request,
             s,
             uzytkownik,
             formularz=formularz,
-            blad="Sprawdź wymagane pola, długość tekstu i zapis identyfikatorów.",
+            blad=f"{etykieta}: {przyczyna}",
             status=422,
         )
     except HTTPException as exc:

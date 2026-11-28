@@ -89,6 +89,35 @@ def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
         assert 'value="JW-1001" selected' in odpowiedz.text
 
 
+def test_formularz_wyjasnia_spacje_w_identyfikatorze_zolnierza():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+        formularz = {
+            **DANE,
+            "id_zolnierza": "ZOL 008",
+            "csrf": klient.headers.pop("X-CSRF-Token"),
+        }
+
+        odpowiedz = klient.post("/app/zolnierze", data=formularz)
+
+        assert odpowiedz.status_code == 422
+        assert "Identyfikator żołnierza: wpisz identyfikator bez spacji." in odpowiedz.text
+        assert 'value="ZOL 008"' in odpowiedz.text
+
+
+def test_formularz_bez_tokenu_csrf_odrzuca_zapis():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+        klient.headers.pop("X-CSRF-Token")
+
+        odpowiedz = klient.post("/app/zolnierze", data=DANE)
+
+        assert odpowiedz.status_code == 403
+
+    with sesja() as s:
+        assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
+
+
 def test_duplikat_identyfikatora():
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient)
