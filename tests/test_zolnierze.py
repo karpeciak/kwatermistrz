@@ -37,6 +37,58 @@ def test_poprawna_rejestracja_zolnierza():
         assert zolnierz.stopien == "kpr."
 
 
+def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+        token = klient.headers.pop("X-CSRF-Token")
+        formularz = {
+            **DANE,
+            "csrf": token,
+            "pododdzial": "Pluton testowy",
+            "funkcja": "Kierowca",
+            "id_przelozonego": "ZOL-001",
+            "id_zastepcy": "ZOL-002",
+        }
+
+        zapis = klient.post("/app/zolnierze", data=formularz)
+
+        assert zapis.status_code == 303
+        assert zapis.headers["location"] == "/app/zolnierze"
+
+        lista = klient.get(zapis.headers["location"])
+
+        assert lista.status_code == 200
+        assert f"<td>{DANE['id_zolnierza']}</td>" in lista.text
+        assert f"<td>{DANE['imie_nazwisko']}</td>" in lista.text
+
+    with sesja() as s:
+        zolnierz = s.get(Zolnierz, DANE["id_zolnierza"])
+        assert zolnierz is not None
+        assert zolnierz.pododdzial == "Pluton testowy"
+        assert zolnierz.funkcja == "Kierowca"
+        assert zolnierz.id_przelozonego == "ZOL-001"
+        assert zolnierz.id_zastepcy == "ZOL-002"
+
+
+def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient)
+        formularz = {
+            **DANE,
+            "id_zolnierza": "ZOL-001",
+            "csrf": klient.headers.pop("X-CSRF-Token"),
+        }
+
+        odpowiedz = klient.post("/app/zolnierze", data=formularz)
+
+        assert odpowiedz.status_code == 409
+        assert "Żołnierz o podanym identyfikatorze już istnieje" in odpowiedz.text
+        assert 'value="ZOL-001"' in odpowiedz.text
+        assert 'value="kpr."' in odpowiedz.text
+        assert 'value="Jan Testowy"' in odpowiedz.text
+        assert 'value="JW-1001" selected' in odpowiedz.text
+
+
 def test_duplikat_identyfikatora():
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient)

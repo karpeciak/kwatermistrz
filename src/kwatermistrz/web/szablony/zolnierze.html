@@ -1,0 +1,93 @@
+{% extends "baza.html" %}
+
+{% block tytul %}Ewidencja żołnierzy{% endblock %}
+
+{% block tresc %}
+<h2>Ewidencja żołnierzy</h2>
+
+<article>
+  <h3>Zarejestruj żołnierza</h3>
+  {% if blad %}
+  <div class="bledy" role="alert">
+    <strong>Nie można zarejestrować żołnierza.</strong>
+    <p>{{ blad }}</p>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/app/zolnierze">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+
+    <label for="id_zolnierza">Identyfikator żołnierza</label>
+    <input id="id_zolnierza" name="id_zolnierza" maxlength="20" value="{{ formularz.get('id_zolnierza', '') }}" required>
+
+    <label for="stopien">Stopień</label>
+    <input id="stopien" name="stopien" maxlength="30" value="{{ formularz.get('stopien', '') }}" required>
+
+    <label for="imie_nazwisko">Imię i nazwisko</label>
+    <input id="imie_nazwisko" name="imie_nazwisko" maxlength="120" value="{{ formularz.get('imie_nazwisko', '') }}" required>
+
+    <label for="id_jednostki">Jednostka</label>
+    <select id="id_jednostki" name="id_jednostki" required>
+      <option value="">Wybierz jednostkę</option>
+      {% for jednostka in jednostki %}
+      <option value="{{ jednostka.id_jednostki }}"{% if formularz.get('id_jednostki') == jednostka.id_jednostki %} selected{% endif %}>
+        {{ jednostka.nazwa }} ({{ jednostka.id_jednostki }})
+      </option>
+      {% endfor %}
+    </select>
+
+    <fieldset>
+      <legend>Dane dodatkowe (opcjonalne)</legend>
+
+      <label for="pododdzial">Pododdział</label>
+      <input id="pododdzial" name="pododdzial" maxlength="100"
+             value="{{ formularz.get('pododdzial', '') }}">
+
+      <label for="funkcja">Funkcja</label>
+      <input id="funkcja" name="funkcja" maxlength="100"
+             value="{{ formularz.get('funkcja', '') }}">
+
+      {% for pole, etykieta in [('id_przelozonego', 'Przełożony'), ('id_zastepcy', 'Zastępca')] %}
+      <label for="{{ pole }}">{{ etykieta }}</label>
+      <select id="{{ pole }}" name="{{ pole }}">
+        <option value="">Brak</option>
+        {% for osoba in zolnierze %}
+        <option value="{{ osoba.id_zolnierza }}"{% if formularz.get(pole) == osoba.id_zolnierza %} selected{% endif %}>
+          {{ osoba.stopien }} {{ osoba.imie_nazwisko }} ({{ osoba.id_zolnierza }})
+        </option>
+        {% endfor %}
+      </select>
+      {% endfor %}
+    </fieldset>
+
+    <button type="submit">Zarejestruj żołnierza</button>
+  </form>
+</article>
+
+{% if zolnierze %}
+<div class="overflow-auto">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Identyfikator</th>
+        <th scope="col">Stopień</th>
+        <th scope="col">Imię i nazwisko</th>
+        <th scope="col">Identyfikator jednostki</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for zolnierz in zolnierze %}
+      <tr>
+        <td>{{ zolnierz.id_zolnierza }}</td>
+        <td>{{ zolnierz.stopien }}</td>
+        <td>{{ zolnierz.imie_nazwisko }}</td>
+        <td>{{ zolnierz.id_jednostki }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p>Brak zarejestrowanych żołnierzy.</p>
+{% endif %}
+{% endblock %}

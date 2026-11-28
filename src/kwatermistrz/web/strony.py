@@ -58,6 +58,7 @@ from ..api.zatwierdzenia import (
     oczekujace_na_decyzje,
     wstrzymane_z_powodu_budzetu,
 )
+from ..api.zolnierze import ZolnierzIn, zarejestruj_zolnierza
 from ..config import settings
 from ..db import teraz
 from ..messaging import Broker, Komunikat
@@ -510,6 +511,87 @@ def _widok_przynaleznosci(
         formularz=formularz or {},
     )
     return odpowiedz
+
+
+def _widok_zolnierzy(
+    request: Request,
+    s: Session,
+    uzytkownik: Zolnierz,
+    *,
+    formularz: dict[str, str] | None = None,
+    blad: str = "",
+    status: int = 200,
+):
+    zolnierze = s.scalars(select(Zolnierz).order_by(Zolnierz.id_zolnierza)).all()
+    jednostki = s.scalars(select(Jednostka).order_by(Jednostka.nazwa, Jednostka.id_jednostki)).all()
+    odpowiedz = strona(
+        request,
+        s,
+        "zolnierze.html",
+        uzytkownik,
+        zolnierze=zolnierze,
+        jednostki=jednostki,
+        formularz=formularz or {},
+        blad=blad,
+    )
+    odpowiedz.status_code = status
+    return odpowiedz
+
+
+@router.get("/zolnierze", response_class=HTMLResponse)
+def lista_zolnierzy(
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    return _widok_zolnierzy(request, s, uzytkownik)
+
+
+@router.post("/zolnierze", response_class=HTMLResponse)
+def dodaj_zolnierza(
+    request: Request,
+    id_zolnierza: str = Form(""),
+    stopien: str = Form(""),
+    imie_nazwisko: str = Form(""),
+    id_jednostki: str = Form(""),
+    pododdzial: str = Form(""),
+    funkcja: str = Form(""),
+    id_przelozonego: str = Form(""),
+    id_zastepcy: str = Form(""),
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    formularz = {
+        "id_zolnierza": id_zolnierza,
+        "stopien": stopien,
+        "imie_nazwisko": imie_nazwisko,
+        "id_jednostki": id_jednostki,
+        "pododdzial": pododdzial,
+        "funkcja": funkcja,
+        "id_przelozonego": id_przelozonego,
+        "id_zastepcy": id_zastepcy,
+    }
+
+    try:
+        dane = ZolnierzIn.model_validate(formularz)
+        zarejestruj_zolnierza(dane, s)
+    except ValidationError:
+        return _widok_zolnierzy(
+            request,
+            s,
+            uzytkownik,
+            formularz=formularz,
+            blad="Sprawdź wymagane pola, długość tekstu i zapis identyfikatorów.",
+            status=422,
+        )
+    except HTTPException as exc:
+        if exc.status_code not in (409, 422):
+            raise
+        return _widok_zolnierzy(
+            request, s, uzytkownik, formularz=formularz, blad=str(exc.detail), status=exc.status_code
+        )
+
+    return RedirectResponse("/app/zolnierze", status_code=303)
 
 
 @router.get("/zolnierze/{id_zolnierza}/przynaleznosc", response_class=HTMLResponse)

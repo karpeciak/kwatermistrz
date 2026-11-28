@@ -82,21 +82,6 @@ def zarejestruj_zolnierza(
                 detail=f"Nie istnieje wskazany {nazwa}",
             )
 
-        if identyfikator is None:
-            continue
-
-        if identyfikator == dane.id_zolnierza:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Żołnierz nie może być własnym {forma}",
-            )
-
-        if s.get(Zolnierz, identyfikator) is None:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Nie istnieje wskazany {nazwa}",
-            )
-
     zolnierz = Zolnierz(**dane.model_dump())
     s.add(zolnierz)
 
