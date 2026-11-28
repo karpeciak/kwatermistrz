@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
 from pomoc_sesji import zaloguj_z_csrf
@@ -54,6 +56,7 @@ def test_brak_sesji():
         {"id_jednostki": "J" * 21},
         {"nazwa": "N" * 201},
         {"miejscowosc": "M" * 101},
+        {"budzet_delegacji": "-0.01"},
     ],
 )
 def test_walidacja_nieprawidlowych_danych(zmiana):
@@ -217,6 +220,7 @@ def test_formularz_rejestruje_nowa_jednostke():
             "id_jednostki": "JW-8881",
             "nazwa": "Jednostka Formularza",
             "miejscowosc": "Kielce",
+            "budzet_delegacji": "1250.75",
             "csrf": klient.headers["X-CSRF-Token"],
         }
 
@@ -230,7 +234,9 @@ def test_formularz_rejestruje_nowa_jednostke():
         assert "Jednostka Formularza" in lista.text
 
     with sesja() as s:
-        assert s.get(Jednostka, "JW-8881") is not None
+        jednostka = s.get(Jednostka, "JW-8881")
+        assert jednostka is not None
+        assert jednostka.budzet_delegacji == Decimal("1250.75")
 
 
 def test_formularz_obsluguje_duplikaty_i_bledne_dane():
@@ -259,6 +265,10 @@ def test_formularz_obsluguje_duplikaty_i_bledne_dane():
 
         blad = klient.post("/app/jednostki", data=niepoprawne)
         assert blad.status_code == 422
+
+        bledny_id = klient.post("/app/jednostki", data={**dane, "id_jednostki": "JW 8883"})
+        assert bledny_id.status_code == 422
+        assert "Identyfikator jednostki: Wpisz identyfikator bez spacji i innych białych znaków." in bledny_id.text
 
     with sesja() as s:
         assert s.get(Jednostka, "JW-8883") is None

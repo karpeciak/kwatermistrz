@@ -59,6 +59,7 @@ def dodaj_jednostke(
     id_jednostki: str = Form(""),
     nazwa: str = Form(""),
     miejscowosc: str = Form(""),
+    budzet_delegacji: str = Form("0.00"),
     csrf: str = Form(""),
     s: Session = Depends(get_sesja),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
@@ -69,18 +70,42 @@ def dodaj_jednostke(
         "id_jednostki": id_jednostki,
         "nazwa": nazwa,
         "miejscowosc": miejscowosc,
+        "budzet_delegacji": budzet_delegacji,
     }
 
     try:
         dane = JednostkaIn.model_validate(formularz)
     except ValidationError as exc:
-        pole = str(exc.errors()[0]["loc"][0])
+        blad = exc.errors()[0]
+        pole = blad["loc"][0]
+        etykiety = {
+            "id_jednostki": "Identyfikator jednostki",
+            "nazwa": "Nazwa jednostki",
+            "miejscowosc": "Miejscowość",
+            "budzet_delegacji": "Budżet delegacji (zł)",
+        }
+        przyczyny = {
+            "string_too_short": "Uzupełnij to pole.",
+            "string_pattern_mismatch": "Wpisz identyfikator bez spacji i innych białych znaków.",
+            "decimal_parsing": "Wpisz kwotę jako liczbę, np. 1250.50.",
+            "finite_number": "Wpisz skończoną kwotę, np. 1250.50.",
+            "greater_than_equal": "Kwota musi być większa lub równa 0 zł.",
+            "decimal_max_digits": "Kwota może mieć łącznie najwyżej 12 cyfr.",
+            "decimal_whole_digits": "Przed przecinkiem możesz podać najwyżej 10 cyfr.",
+            "decimal_max_places": "Kwota może mieć najwyżej dwa miejsca po przecinku.",
+        }
+        if blad["type"] == "string_too_long":
+            limit = blad["ctx"]["max_length"]
+            przyczyna = f"Możesz wpisać najwyżej {limit} znaków."
+        else:
+            przyczyna = przyczyny.get(blad["type"], "Sprawdź wpisaną wartość.")
+
         return widok_jednostek(
             request,
             s,
             uzytkownik,
             dane=formularz,
-            blad=f"Sprawdź poprawność pola: {pole}.",
+            blad=f"{etykiety[pole]}: {przyczyna}",
             status=422,
         )
 

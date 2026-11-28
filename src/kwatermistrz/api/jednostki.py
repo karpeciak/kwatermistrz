@@ -1,5 +1,7 @@
 """API ewidencji jednostek wojskowych – S22IT1S0P2-7."""
 
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -31,6 +33,12 @@ class JednostkaIn(BaseModel):
     miejscowosc: str = Field(
         min_length=1,
         max_length=100,
+    )
+    budzet_delegacji: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
     )
 
 
