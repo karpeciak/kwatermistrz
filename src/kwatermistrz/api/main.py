@@ -24,7 +24,15 @@ from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
 from ..web import jednostki as web_jednostki
 from ..web import strony, wyjazd
-from . import jednostki, organizacja, rozliczenia, slowniki, wnioski, zatwierdzenia
+from . import (
+    jednostki,
+    organizacja,
+    przynaleznosc,
+    rozliczenia,
+    slowniki,
+    wnioski,
+    zatwierdzenia,
+)
 from .schemas import ZolnierzOut
 from .zaleznosci import get_broker, get_sesja
 
@@ -47,7 +55,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Kwatermistrz API", version=__version__, lifespan=lifespan)
-for modul in (wnioski, zatwierdzenia, organizacja, rozliczenia, slowniki, jednostki):
+for modul in (
+    wnioski,
+    zatwierdzenia,
+    organizacja,
+    rozliczenia,
+    slowniki,
+    jednostki,
+    przynaleznosc,
+):
     app.include_router(modul.router)
 
 # Interfejs użytkownika (strony pod /app) – src/kwatermistrz/web/

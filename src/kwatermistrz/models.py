@@ -35,6 +35,33 @@ class StatusRezerwacji:
     WYBRANA = "wybrana"
     DO_DECYZJI_PRZELOZONEGO = "do decyzji przełożonego"  # wariant wymagający odstępstwa (-39)
     DO_UZGODNIENIA = "do uzgodnienia"  # odrzucono wszystkie warianty (-27)
+    # S22IT1S0P2-17: odwołanie przejazdu przez przewoźnika i przejazdy zastępcze
+    ODWOLANA = "odwołana"  # zarezerwowany przejazd odwołany przez przewoźnika
+    ALTERNATYWA = "alternatywa"  # przejazd zastępczy czekający na wybór delegowanego
+    ANULOWANA = "anulowana"  # rezerwacja zastąpiona innym przejazdem albo niewybrana alternatywa
+    # S22IT1S0P2-40: wybrany obiekt przekracza limit noclegowy – rezerwacja wstrzymana do wyboru obiektu w limicie
+    WSTRZYMANA = "wstrzymana – ponad limit"
+    # S22IT1S0P2-41: element nowego planu po zmianie terminu zadania, czekający na potwierdzenie delegowanego
+    NOWY_PLAN = "nowy plan"
+
+
+class StatusZmianyTerminu:
+    """Stan aktualizacji planu delegacji po zmianie terminu zadania (S22IT1S0P2-41)."""
+
+    OCZEKUJE = "oczekuje na potwierdzenie"
+    POTWIERDZONA = "potwierdzona"
+    WSTRZYMANA = "wstrzymana"  # delegowany nie może wziąć udziału – sprawa u przełożonego (3a–4a)
+    DO_UZGODNIENIA = "do uzgodnienia"  # nie da się przygotować planu w limitach – sprawa u przełożonego
+    ZASTAPIONA = "zastąpiona"  # kolejna zmiana terminu przed potwierdzeniem
+
+
+class StatusZlecenia:
+    """Stan zlecenia agentowi, którego realizacja przekroczyła dopuszczalny czas (S22IT1S0P2-42)."""
+
+    OPOZNIONE = "opóźnione"  # przekroczony czas, zlecenie ponowione – czeka na decyzję delegowanego
+    OCZEKIWANIE = "oczekiwanie potwierdzone"  # delegowany czeka na realizację
+    ZREALIZOWANE = "zrealizowane"  # agent odpowiedział po przywróceniu działania
+    WYCOFANE = "wycofane"  # rezygnacja albo wyczerpane ponowienia – incydent, sprawa u osoby odpowiedzialnej
 
 
 class StatusRozliczenia:
@@ -73,6 +100,20 @@ class Zolnierz(Base):
     # Struktura podległości (S22IT1S0P2-13)
     id_przelozonego: Mapped[str | None] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
     id_zastepcy: Mapped[str | None] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
+
+
+class PrzynaleznoscJednostki(Base):
+    __tablename__ = "przynaleznosc_jednostki"
+
+    id_przynaleznosci: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id_zolnierza: Mapped[str] = mapped_column(ForeignKey("zolnierz.id_zolnierza"), index=True)
+    id_jednostki: Mapped[str] = mapped_column(ForeignKey("jednostka.id_jednostki"), index=True)
+    data_od: Mapped[date] = mapped_column(Date)
+    data_do: Mapped[date | None] = mapped_column(Date)
+    powod: Mapped[str | None] = mapped_column(Text)
+    data_utworzenia: Mapped[datetime] = mapped_column(DateTime, default=teraz)
+    id_operatora: Mapped[str | None] = mapped_column(String(20))
+    zrodlo: Mapped[str | None] = mapped_column(String(30))
 
 
 class Przedsiewziecie(Base):
@@ -119,6 +160,7 @@ class Delegacja(Base):
 
     id_delegacji: Mapped[str] = mapped_column(String(30), primary_key=True)
     id_zolnierza: Mapped[str] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
+    id_jednostki: Mapped[str | None] = mapped_column(ForeignKey("jednostka.id_jednostki"), index=True)
     id_przedsiewziecia: Mapped[str | None] = mapped_column(ForeignKey("przedsiewziecie.id_przedsiewziecia"))
     # Wniosek w postaci przesłanej przez użytkownika – pola typowane uzupełnia Agent Wniosków po walidacji
     dane_wniosku: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -155,6 +197,50 @@ class Delegacja(Base):
         if status != self.status:
             self.status = status
             self.data_zmiany_statusu = teraz()
+
+
+class ZmianaTerminu(Base):
+    """Zmiana terminu zadania i aktualizacja planu delegacji (S22IT1S0P2-41) – rejestr zmian z porównaniem planów."""
+
+    __tablename__ = "zmiana_terminu"
+
+    id_zmiany: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id_delegacji: Mapped[str] = mapped_column(ForeignKey("delegacja.id_delegacji"), index=True)
+    id_przedsiewziecia: Mapped[str | None] = mapped_column(ForeignKey("przedsiewziecie.id_przedsiewziecia"))
+    data_zgloszenia: Mapped[datetime] = mapped_column(DateTime, default=teraz)
+    powod: Mapped[str | None] = mapped_column(Text)
+    # Termin zadania, do którego pasują dotychczasowe daty delegacji, i nowy termin zadania
+    poczatek_zadania_przed: Mapped[date] = mapped_column(Date)
+    koniec_zadania_przed: Mapped[date] = mapped_column(Date)
+    poczatek_zadania: Mapped[date] = mapped_column(Date)
+    koniec_zadania: Mapped[date] = mapped_column(Date)
+    stary_wyjazd: Mapped[date | None] = mapped_column(Date)
+    stary_powrot: Mapped[date | None] = mapped_column(Date)
+    nowy_wyjazd: Mapped[date] = mapped_column(Date)
+    nowy_powrot: Mapped[date] = mapped_column(Date)
+    # Plany w postaci do porównania (termin, przejazdy, nocleg, koszt) – stan z chwili przygotowania zmiany
+    stary_plan: Mapped[dict] = mapped_column(JSON, default=dict)
+    nowy_plan: Mapped[dict | None] = mapped_column(JSON)
+    roznica_kosztu: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    status: Mapped[str] = mapped_column(String(30))
+    data_decyzji: Mapped[datetime | None] = mapped_column(DateTime)
+    uzasadnienie: Mapped[str | None] = mapped_column(Text)
+
+
+class ZlecenieAgenta(Base):
+    """Zlecenie agentowi, które przekroczyło dopuszczalny czas realizacji (S22IT1S0P2-42): ponowienia i incydent."""
+
+    __tablename__ = "zlecenie_agenta"
+
+    id_zlecenia: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id_delegacji: Mapped[str] = mapped_column(ForeignKey("delegacja.id_delegacji"), index=True)
+    rodzaj: Mapped[str] = mapped_column(String(30))  # np. „przygotowanie transportu”
+    data_zlecenia: Mapped[datetime] = mapped_column(DateTime)
+    liczba_ponowien: Mapped[int] = mapped_column(Integer, default=0)
+    przewidywany_termin: Mapped[datetime] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(30))
+    data_zakonczenia: Mapped[datetime | None] = mapped_column(DateTime)
+    incydent: Mapped[str | None] = mapped_column(Text)
 
 
 class PolecenieWyjazdu(Base):

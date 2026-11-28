@@ -35,8 +35,21 @@ class Typ:
     ZADANIE_ZAKWATEROWANIA = "zadanie.zakwaterowanie"
     WYBOR_ZAKWATEROWANIA = "wybor.zakwaterowanie"
     WYNIK_ZAKWATEROWANIA = "wynik.zakwaterowanie"
+    # Zakwaterowanie w limicie i odstępstwo od limitu (S22IT1S0P2-40)
+    WYBOR_OBIEKTU = "wybor.obiekt_zakwaterowania"
+    DECYZJA_ODSTEPSTWA = "decyzja.odstepstwo_noclegu"
+    # Zakwaterowanie alternatywne – delegowany odrzuca wszystkie obiekty (S22IT1S0P2-15)
+    ODRZUCENIE_ZAKWATEROWANIA = "wybor.odrzucenie_zakwaterowania"
     # Realizacja (sprint 3)
     ZADANIE_MONITOROWANIA = "zadanie.monitorowanie"
+    # Zmiana przejazdu po odwołaniu przez przewoźnika (S22IT1S0P2-17)
+    ODWOLANIE_PRZEJAZDU = "zdarzenie.odwolanie_przejazdu"
+    WYBOR_PRZEJAZDU_ALTERNATYWNEGO = "wybor.przejazd_alternatywny"
+    # Opóźnienie realizacji zlecenia – oczekiwanie albo rezygnacja delegowanego (S22IT1S0P2-42)
+    DECYZJA_OCZEKIWANIA = "decyzja.oczekiwanie_na_zlecenie"
+    # Aktualizacja planu delegacji po zmianie terminu zadania (S22IT1S0P2-41)
+    ZMIANA_TERMINU = "zdarzenie.zmiana_terminu"
+    DECYZJA_NOWEGO_PLANU = "decyzja.nowy_plan"
     # Rozliczenie (S22IT1S0P2-36, -20, -43)
     ZADANIE_ROZLICZENIA = "zadanie.rozliczenie"
     WYNIK_ROZLICZENIA = "wynik.rozliczenie"

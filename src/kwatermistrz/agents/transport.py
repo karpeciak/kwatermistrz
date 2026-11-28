@@ -25,14 +25,12 @@ from ..audit import Decyzja
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
-    Jednostka,
     LogDecyzji,
     LogOperacji,
     Polaczenie,
     Przejazd,
     Status,
     StatusRezerwacji,
-    Zolnierz,
 )
 from ..podroze import (
     BladPodrozy,
@@ -47,7 +45,9 @@ from ..podroze import (
     zestawienie,
     zgodny_transport,
 )
+from ..przynaleznosc import jednostka_delegacji
 from .base import Agent, BladProcesu, Kontekst, pobierz_delegacje
+from .opoznienia import zlecenie_wycofane
 
 
 def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
@@ -77,11 +77,13 @@ class AgentTransportu(Agent):
         if przejazdy(s, d):
             ktx.opis = "Warianty już przygotowano — pominięto ponowienie"
             return
+        if zlecenie_wycofane(s, d):  # S22IT1S0P2-42 (4a): delegowany zrezygnował z oczekiwania na to zlecenie
+            ktx.opis = "Zlecenie wycofane po przekroczeniu czasu realizacji — sprawę prowadzi osoba odpowiedzialna"
+            return
         if not d.data_wyjazdu or not d.data_powrotu or not d.miejsce_docelowe:
             ktx.ostrzezenie("S22IT1S0P2-27: uzupełnij daty i miejsce podróży")
             return
-        zolnierz = s.get(Zolnierz, d.id_zolnierza)
-        jednostka = s.get(Jednostka, zolnierz.id_jednostki) if zolnierz else None
+        jednostka = jednostka_delegacji(s, d)
         if jednostka is None:
             raise BladProcesu("Brak jednostki wnioskodawcy")
         deadline = termin(s, d)
@@ -251,8 +253,9 @@ class AgentTransportu(Agent):
             sprawdz_dodanie_wariantu(s, d)
         except (ValidationError, BladPodrozy) as e:
             raise BladProcesu(str(e)) from e
-        zolnierz = s.get(Zolnierz, d.id_zolnierza)
-        jednostka = s.get(Jednostka, zolnierz.id_jednostki)
+        jednostka = jednostka_delegacji(s, d)
+        if jednostka is None:
+            raise BladProcesu("Brak jednostki wnioskodawcy")
         skad, dokad = jednostka.miejscowosc, d.miejsce_docelowe
         data = d.data_wyjazdu
         if w.kierunek == "Powrót":
