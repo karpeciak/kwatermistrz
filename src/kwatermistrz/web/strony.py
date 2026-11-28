@@ -22,9 +22,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from ..agents.koordynator import brakujace_elementy_organizacji
+from ..agents.koordynator import DECYZJA_SYNCHRONIZACJI, KONTROLA_STATUSU, Koordynator, brakujace_elementy_organizacji
+from ..agents.opoznienia import zlecenie_transportu
+from ..agents.zmiana_terminu import ostatnia_zmiana
 from ..api.organizacja import przyjmij_wariant, przyjmij_wybor
 from ..api.rozliczenia import (
     KOMUNIKAT_PRZYJETY,
@@ -39,7 +42,7 @@ from ..api.rozliczenia import (
     zlec_weryfikacje,
     zlec_wyliczenie,
 )
-from ..api.schemas import WniosekIn
+from ..api.schemas import WniosekIn, ZmianaPrzynaleznosciIn
 from ..api.wnioski import (
     etap_przygotowania,
     usun_wersje_robocza,
@@ -57,7 +60,7 @@ from ..api.zatwierdzenia import (
 )
 from ..config import settings
 from ..db import teraz
-from ..messaging import Broker
+from ..messaging import Broker, Komunikat
 from ..miejscowosci import BladMiejscowosci, ZrodloNiedostepne, szukaj_miejscowosci
 from ..models import (
     Agent,
@@ -71,6 +74,9 @@ from ..models import (
     Rozliczenie,
     Status,
     StatusRezerwacji,
+    StatusZlecenia,
+    StatusZmianyTerminu,
+    Zakwaterowanie,
     Zolnierz,
 )
 from ..podroze import (
@@ -82,6 +88,7 @@ from ..podroze import (
     decyzja_do_uzgodnienia,
     zestawienie,
 )
+from ..przynaleznosc import dostep_do_przynaleznosci, historia_przynaleznosci, zmien_jednostke
 from ..sesje import CIASTECZKO, CZAS_SESJI, odczytaj_sesje, token_csrf, utworz_sesje
 from ..walidacja import parsuj_date, waliduj_wniosek
 
@@ -469,6 +476,101 @@ def pulpit(request: Request, s: Session = Depends(get_sesja), uzytkownik: Zolnie
     return strona(request, s, "pulpit.html", uzytkownik, wnioski=wnioski, osoby=osoby, robocza=robocza)
 
 
+def _widok_przynaleznosci(
+    request: Request,
+    s: Session,
+    uzytkownik: Zolnierz,
+    profil: Zolnierz,
+    *,
+    komunikat: str | None = None,
+    blad: bool = False,
+    formularz: dict | None = None,
+):
+    wpisy = historia_przynaleznosci(s, profil.id_zolnierza)
+    jednostki = list(s.scalars(select(Jednostka).order_by(Jednostka.nazwa)))
+    podwladni = list(
+        s.scalars(
+            select(Zolnierz).where(Zolnierz.id_przelozonego == uzytkownik.id_zolnierza).order_by(Zolnierz.imie_nazwisko)
+        )
+    )
+    odpowiedz = strona(
+        request,
+        s,
+        "przynaleznosc.html",
+        uzytkownik,
+        profil=profil,
+        aktualna=s.get(Jednostka, profil.id_jednostki),
+        historia=wpisy,
+        jednostki=jednostki,
+        podwladni=podwladni,
+        moze_zmieniac=profil.id_przelozonego == uzytkownik.id_zolnierza,
+        nazwy_jednostek={j.id_jednostki: j.nazwa for j in jednostki},
+        komunikat=komunikat,
+        blad=blad,
+        formularz=formularz or {},
+    )
+    return odpowiedz
+
+
+@router.get("/zolnierze/{id_zolnierza}/przynaleznosc", response_class=HTMLResponse)
+def przynaleznosc_zolnierza(
+    id_zolnierza: str,
+    request: Request,
+    wynik: str | None = None,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    profil = dostep_do_przynaleznosci(s, id_zolnierza, uzytkownik)
+    komunikat = "Zmieniono jednostkę i zapisano historię przypisania." if wynik == "zmieniono" else None
+    return _widok_przynaleznosci(request, s, uzytkownik, profil, komunikat=komunikat)
+
+
+@router.post("/zolnierze/{id_zolnierza}/przynaleznosc", response_class=HTMLResponse)
+def zmien_przynaleznosc_zolnierza(
+    id_zolnierza: str,
+    request: Request,
+    id_jednostki: str = Form(""),
+    data_od: str = Form(""),
+    powod: str = Form("", max_length=500),
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    profil = dostep_do_przynaleznosci(s, id_zolnierza, uzytkownik, zapis=True)
+    formularz = {"id_jednostki": id_jednostki, "data_od": data_od, "powod": powod}
+    try:
+        dane = ZmianaPrzynaleznosciIn(id_jednostki=id_jednostki, data_od=data_od, powod=powod or None)
+        zmien_jednostke(
+            s,
+            id_zolnierza,
+            dane.id_jednostki,
+            dane.data_od,
+            operator=uzytkownik,
+            powod=dane.powod,
+            zrodlo="formularz",
+        )
+        s.commit()
+    except ValidationError:
+        odpowiedz = _widok_przynaleznosci(
+            request,
+            s,
+            uzytkownik,
+            profil,
+            komunikat="Sprawdź jednostkę, datę zmiany i długość powodu.",
+            blad=True,
+            formularz=formularz,
+        )
+        odpowiedz.status_code = 422
+        return odpowiedz
+    except HTTPException as exc:
+        s.rollback()
+        odpowiedz = _widok_przynaleznosci(
+            request, s, uzytkownik, profil, komunikat=str(exc.detail), blad=True, formularz=formularz
+        )
+        odpowiedz.status_code = exc.status_code
+        return odpowiedz
+    return RedirectResponse(f"/app/zolnierze/{id_zolnierza}/przynaleznosc?wynik=zmieniono", status_code=303)
+
+
 @router.get("/wnioski/nowy", response_class=HTMLResponse)
 def nowy_wniosek(request: Request, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(biezacy_uzytkownik)):
     przedsiewziecia = s.scalars(select(Przedsiewziecie).order_by(Przedsiewziecie.data_rozpoczecia)).all()
@@ -476,11 +578,21 @@ def nowy_wniosek(request: Request, s: Session = Depends(get_sesja), uzytkownik: 
     robocza = wersja_robocza(s, uzytkownik.id_zolnierza)  # S22IT1S0P2-80: wznowienie
     kontekst = dict(przedsiewziecia=przedsiewziecia, jednostka=jednostka, robocza=robocza)
     w = robocza.dane_wniosku if robocza else None
-    return strona(request, s, "nowy_wniosek.html", uzytkownik, **kontekst, w=w)
+    klucz_idempotencji = robocza.klucz_idempotencji if robocza else ""
+    return strona(
+        request,
+        s,
+        "nowy_wniosek.html",
+        uzytkownik,
+        **kontekst,
+        w=w,
+        klucz_idempotencji=klucz_idempotencji,
+    )
 
 
 @router.post("/wnioski/nowy")
 async def zloz_nowy_wniosek(
+    request: Request,
     id_przedsiewziecia: str = Form(""),
     cel_wyjazdu: str = Form(""),
     miejsce_docelowe: str = Form(""),
@@ -492,6 +604,7 @@ async def zloz_nowy_wniosek(
     potrzeba_zakwaterowania: bool = Form(False),
     nr_rejestracyjny: str = Form(""),
     pojemnosc_silnika: str = Form(""),
+    klucz_idempotencji: str = Form("", max_length=64),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
@@ -516,8 +629,75 @@ async def zloz_nowy_wniosek(
         podstawa_numer_rozkazu=podstawa_numer_rozkazu or None,
         podstawa_data_rozkazu=podstawa_data_rozkazu or None,
     )
-    d = await zarejestruj_wniosek(s, broker, wniosek)
+    klucz_idempotencji = klucz_idempotencji or uuid4().hex
+    try:
+        d = await zarejestruj_wniosek(s, broker, wniosek, klucz_idempotencji)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        s.rollback()
+        w = dane_wniosku_do_podsumowania(wniosek)
+        klucz_idempotencji = uuid4().hex
+        robocza = zapisz_wersje_robocza(s, uzytkownik.id_zolnierza, w, "podsumowanie")
+        robocza.klucz_idempotencji = klucz_idempotencji
+        s.commit()
+        return odpowiedz_bledu_zapisu(
+            request,
+            s,
+            uzytkownik,
+            w,
+            przedsiewziecie,
+            klucz_idempotencji,
+            status_code=409,
+            konflikt_klucza=True,
+        )
+    except OperationalError:
+        s.rollback()
+        return odpowiedz_bledu_zapisu(
+            request,
+            s,
+            uzytkownik,
+            dane_wniosku_do_podsumowania(wniosek),
+            przedsiewziecie,
+            klucz_idempotencji,
+            status_code=503,
+        )
     return RedirectResponse(f"/app/wnioski/{d.id_delegacji}", status_code=303)
+
+
+def dane_wniosku_do_podsumowania(wniosek: WniosekIn) -> dict:
+    return {
+        "id_przedsiewziecia": wniosek.id_przedsiewziecia or "",
+        **wniosek.model_dump(exclude={"id_zolnierza", "id_przedsiewziecia"}),
+    }
+
+
+def odpowiedz_bledu_zapisu(
+    request: Request,
+    s: Session,
+    uzytkownik: Zolnierz,
+    w: dict,
+    przedsiewziecie: Przedsiewziecie | None,
+    klucz_idempotencji: str,
+    status_code: int,
+    konflikt_klucza: bool = False,
+) -> HTMLResponse:
+    liczba_dni = (parsuj_date(w["data_powrotu"]) - parsuj_date(w["data_wyjazdu"])).days + 1
+    odpowiedz = strona(
+        request,
+        s,
+        "podsumowanie_wniosku.html",
+        uzytkownik,
+        w=w,
+        jednostka=s.get(Jednostka, uzytkownik.id_jednostki),
+        przedsiewziecie=przedsiewziecie,
+        liczba_dni=liczba_dni,
+        klucz_idempotencji=klucz_idempotencji,
+        blad_zapisu=True,
+        konflikt_klucza=konflikt_klucza,
+    )
+    odpowiedz.status_code = status_code
+    return odpowiedz
 
 
 def dane_pojazdu(srodek_transportu: str, nr_rejestracyjny: str, pojemnosc_silnika: str) -> dict[str, str]:
@@ -543,6 +723,7 @@ def podsumowanie_wniosku(
     potrzeba_zakwaterowania: bool = Form(False),
     nr_rejestracyjny: str = Form(""),
     pojemnosc_silnika: str = Form(""),
+    klucz_idempotencji: str = Form("", max_length=64),
     s: Session = Depends(get_sesja),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
@@ -563,15 +744,32 @@ def podsumowanie_wniosku(
     jednostka = s.get(Jednostka, uzytkownik.id_jednostki)
     bledy = [] if popraw else waliduj_wniosek(w, jednostka=uzytkownik.id_jednostki, wymagaj_podstawy=True)
     etap = etap_przygotowania(w) if popraw or bledy else "podsumowanie"
-    zapisz_wersje_robocza(s, uzytkownik.id_zolnierza, w, etap)  # S22IT1S0P2-37
+    robocza = zapisz_wersje_robocza(s, uzytkownik.id_zolnierza, w, etap)  # S22IT1S0P2-37
+    if robocza.klucz_idempotencji is None:
+        robocza.klucz_idempotencji = klucz_idempotencji or uuid4().hex
+        s.commit()
+    klucz_idempotencji = robocza.klucz_idempotencji
     if popraw or bledy:
         # scenariusz 3a–4a: wskazanie brakujących lub błędnych danych, formularz z wpisanymi już wartościami
         przedsiewziecia = s.scalars(select(Przedsiewziecie).order_by(Przedsiewziecie.data_rozpoczecia)).all()
         bledy_pol = {b.pole: b.komunikat for b in bledy}
-        kontekst = dict(przedsiewziecia=przedsiewziecia, jednostka=jednostka, w=w, bledy=bledy, bledy_pol=bledy_pol)
+        kontekst = dict(
+            przedsiewziecia=przedsiewziecia,
+            jednostka=jednostka,
+            w=w,
+            bledy=bledy,
+            bledy_pol=bledy_pol,
+            klucz_idempotencji=klucz_idempotencji,
+        )
         return strona(request, s, "nowy_wniosek.html", uzytkownik, **kontekst)
     liczba_dni = (parsuj_date(w["data_powrotu"]) - parsuj_date(w["data_wyjazdu"])).days + 1
-    kontekst = dict(w=w, jednostka=jednostka, przedsiewziecie=p, liczba_dni=liczba_dni)
+    kontekst = dict(
+        w=w,
+        jednostka=jednostka,
+        przedsiewziecie=p,
+        liczba_dni=liczba_dni,
+        klucz_idempotencji=klucz_idempotencji,
+    )
     return strona(request, s, "podsumowanie_wniosku.html", uzytkownik, **kontekst)
 
 
@@ -633,6 +831,14 @@ def rezygnacja_z_wersji_roboczej(
     return strona(request, s, "nowy_wniosek.html", uzytkownik, **kontekst)
 
 
+# S22IT1S0P2-41: na co czeka wniosek po zmianie terminu zadania
+OCZEKIWANIE_PO_ZMIANIE_TERMINU = {
+    StatusZmianyTerminu.OCZEKUJE: "Termin zadania się zmienił. Oczekiwanie na potwierdzenie nowego planu podróży.",
+    StatusZmianyTerminu.WSTRZYMANA: "Delegacja wstrzymana po zmianie terminu zadania – sprawę prowadzi przełożony.",
+    StatusZmianyTerminu.DO_UZGODNIENIA: "Po zmianie terminu zadania wyjazd organizuje indywidualnie przełożony.",
+}
+
+
 def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
     d = s.get(Delegacja, id_delegacji)
     if d is None or uzytkownik.id_zolnierza not in (d.id_zolnierza, d.id_zatwierdzajacego):
@@ -651,6 +857,8 @@ def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
         if walidacje and walidacje[-1].wybrany_wariant == "Do poprawy":
             bledy = walidacje[-1].uzasadnienie.split("; ")
     oczekiwanie = None
+    zmiana_terminu = ostatnia_zmiana(s, d)  # S22IT1S0P2-41
+    zlecenie = zlecenie_transportu(s, d)  # S22IT1S0P2-42
     wynik_transportu = any(o.id_agenta == "AG-04" for o in operacje)
     odswiezaj = d.status in ETAPY_W_TOKU and (teraz() - d.data_zmiany_statusu).total_seconds() < 60
     if d.status == Status.ZLOZONY:
@@ -659,7 +867,13 @@ def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
         oczekiwanie = "Wniosek oczekuje na decyzję przełożonego."
     elif d.status == Status.ZATWIERDZONY:
         warianty = list(s.scalars(select(Przejazd).where(Przejazd.id_delegacji == id_delegacji)))
-        if decyzja_do_uzgodnienia(s, d) or any(r.status == StatusRezerwacji.DO_UZGODNIENIA for r in warianty):
+        if zmiana_terminu is not None and zmiana_terminu.status in OCZEKIWANIE_PO_ZMIANIE_TERMINU:  # S22IT1S0P2-41
+            oczekiwanie = OCZEKIWANIE_PO_ZMIANIE_TERMINU[zmiana_terminu.status]
+            odswiezaj = False
+        elif any(r.status == StatusRezerwacji.ALTERNATYWA for r in warianty):  # S22IT1S0P2-17
+            oczekiwanie = "Przewoźnik odwołał przejazd. Oczekiwanie na wybór przejazdu alternatywnego."
+            odswiezaj = False
+        elif decyzja_do_uzgodnienia(s, d) or any(r.status == StatusRezerwacji.DO_UZGODNIENIA for r in warianty):
             oczekiwanie = "Podróż została przekazana do dodatkowego uzgodnienia."
             odswiezaj = False
         elif {"Tam", "Powrót"} <= {r.kierunek for r in warianty if r.status == StatusRezerwacji.WYBRANA}:
@@ -674,6 +888,15 @@ def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
                 oczekiwanie = "Brak kompletu odpowiednich przejazdów. Podróż wymaga uzgodnienia."
             else:
                 oczekiwanie = "Warianty są przygotowane. Oczekiwanie na wybór podróży."
+            odswiezaj = False
+        elif zlecenie is not None and zlecenie.status in (StatusZlecenia.OPOZNIONE, StatusZlecenia.OCZEKIWANIE):
+            oczekiwanie = (  # S22IT1S0P2-42
+                "Przygotowanie wariantów podróży trwa dłużej niż zwykle – zlecenie ponowiono, przewidywany termin "
+                f"odpowiedzi: {czas_lokalny(zlecenie.przewidywany_termin)}."
+            )
+            odswiezaj = False
+        elif zlecenie is not None and zlecenie.status == StatusZlecenia.WYCOFANE:
+            oczekiwanie = "Zlecenie przygotowania transportu wycofano – transport organizuje osoba odpowiedzialna."
             odswiezaj = False
         else:
             oczekiwanie = "Oczekiwanie na przygotowanie wariantów podróży."
@@ -697,6 +920,21 @@ def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
         status_boczny=d.status in ETAP_STATUSU_BOCZNEGO,
         przypomnienie=przypomnienie,
         przekazanie=przekazanie,
+        odwolany_przejazd=s.scalar(  # S22IT1S0P2-17: link do wyboru przejazdu alternatywnego
+            select(Przejazd.id_przejazdu).where(
+                Przejazd.id_delegacji == id_delegacji, Przejazd.status == StatusRezerwacji.ODWOLANA
+            )
+        )
+        is not None,
+        zmiana_terminu=zmiana_terminu,
+        zlecenie_transportu=zlecenie,
+        odstepstwo_noclegu=s.scalar(  # S22IT1S0P2-40: link do decyzji przełożonego o odstępstwie
+            select(Zakwaterowanie.id_zakwaterowania).where(
+                Zakwaterowanie.id_delegacji == id_delegacji,
+                Zakwaterowanie.status == StatusRezerwacji.DO_DECYZJI_PRZELOZONEGO,
+            )
+        )
+        is not None,
         ostatnia_aktywnosc=ostatnia_aktywnosc,
         nieaktualny=(d.status == Status.ZLOZONY or (d.status == Status.ZATWIERDZONY and not wynik_transportu))
         and teraz() - ostatnia_aktywnosc > NIEAKTUALNY_PO,
@@ -707,10 +945,59 @@ def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
 def wniosek(
     id_delegacji: str,
     request: Request,
+    wynik: str | None = None,
     s: Session = Depends(get_sesja),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
-    return strona(request, s, "wniosek.html", uzytkownik, **dane_wniosku(s, id_delegacji, uzytkownik))
+    komunikaty = {
+        "status-zmieniony": "Status został sprawdzony i bezpiecznie zaktualizowany.",
+        "status-sprawdzony": "Status został sprawdzony. Obecny stan jest zgodny z dostępnymi danymi.",
+        "wymaga-wyjasnienia": (
+            "Status wymaga wyjaśnienia przez człowieka; właściwe osoby zostały powiadomione, "
+            "a dane delegacji pozostały bez zmian."
+        ),
+        "blad-sprawdzenia": "Nie udało się sprawdzić statusu. Spróbuj ponownie lub skontaktuj się z obsługą.",
+        # S22IT1S0P2-42: decyzja o oczekiwaniu na opóźnione zlecenie
+        "zlecenie-oczekiwanie": "Potwierdzono oczekiwanie – system poinformuje, gdy warianty transportu będą gotowe.",
+        "zlecenie-wycofane": "Zlecenie zostanie wycofane – transport zorganizuje osoba odpowiedzialna za delegację.",
+    }
+    return strona(
+        request,
+        s,
+        "wniosek.html",
+        uzytkownik,
+        **dane_wniosku(s, id_delegacji, uzytkownik),
+        komunikat_statusu=komunikaty.get(wynik),
+    )
+
+
+@router.post("/wnioski/{id_delegacji}/sprawdz-status")
+async def sprawdz_status_wniosku(
+    id_delegacji: str,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    d = s.get(Delegacja, id_delegacji)
+    if d is None or d.id_zolnierza != uzytkownik.id_zolnierza:
+        raise HTTPException(404, "Nie znaleziono wniosku")
+
+    # Świadome odstępstwo wersji demonstracyjnej: proces web uruchamia Koordynatora bez kolejki RabbitMQ.
+    koordynator = Koordynator(broker)
+    rezultat = await koordynator.wykonaj(
+        Komunikat(typ=KONTROLA_STATUSU, id_delegacji=id_delegacji),
+        koordynator.synchronizuj_status,
+        "Synchronizacja statusu delegacji na zgłoszenie wnioskodawcy",
+    )
+    if rezultat.wynik == "Błąd":
+        wynik = "blad-sprawdzenia"
+    elif rezultat.wynik == "Ostrzeżenie":
+        wynik = "wymaga-wyjasnienia"
+    elif any(decyzja.typ == DECYZJA_SYNCHRONIZACJI for decyzja in rezultat.decyzje):
+        wynik = "status-zmieniony"
+    else:
+        wynik = "status-sprawdzony"
+    return RedirectResponse(f"/app/wnioski/{id_delegacji}?wynik={wynik}", status_code=303)
 
 
 @router.get("/wnioski/{id_delegacji}/stan", response_class=HTMLResponse)
@@ -722,7 +1009,13 @@ def stan_wniosku(
 ):
     """Fragment strony odświeżany przez HTMX, dopóki agenci pracują nad wnioskiem."""
     return szablony.TemplateResponse(
-        request, "_stan_wniosku.html", {**dane_wniosku(s, id_delegacji, uzytkownik), "uzytkownik": uzytkownik}
+        request,
+        "_stan_wniosku.html",
+        {
+            **dane_wniosku(s, id_delegacji, uzytkownik),
+            "uzytkownik": uzytkownik,
+            "csrf": token_csrf(request.cookies.get(CIASTECZKO, ""), settings.session_secret.get_secret_value()),
+        },
     )
 
 
@@ -956,6 +1249,24 @@ def dane_zatwierdzania(s: Session, uzytkownik: Zolnierz) -> dict:
         koszty={d.id_delegacji: koszt_delegacji(d) for d in wnioski},
         budzet=budzet_jednostki(s, uzytkownik),
         wstrzymane=wstrzymane_z_powodu_budzetu(s, [d.id_delegacji for d in wnioski]),
+        przekazane_zastepcy=przekazane_zastepcy(s, uzytkownik.id_zolnierza),
+    )
+
+
+def przekazane_zastepcy(s: Session, id_przelozonego: str) -> list[Delegacja]:
+    """S22IT1S0P2-13: wnioski podwładnych przekazane po terminie osobie zastępującej, jeszcze bez decyzji."""
+    return list(
+        s.scalars(
+            select(Delegacja)
+            .join(Zolnierz, Zolnierz.id_zolnierza == Delegacja.id_zolnierza)
+            .where(
+                Zolnierz.id_przelozonego == id_przelozonego,
+                Delegacja.przekazano_zastepcy.is_(True),
+                Delegacja.status == Status.W_AKCEPTACJI,
+                Delegacja.id_zatwierdzajacego != id_przelozonego,
+            )
+            .order_by(Delegacja.data_zmiany_statusu)
+        )
     )
 
 

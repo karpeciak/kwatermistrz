@@ -23,7 +23,15 @@ from ..messaging import Broker
 from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
 from ..web import strony, wyjazd
-from . import organizacja, rozliczenia, slowniki, wnioski, zatwierdzenia, zolnierze
+from . import (
+    organizacja,
+    przynaleznosc,
+    rozliczenia,
+    slowniki,
+    wnioski,
+    zatwierdzenia,
+    zolnierze,
+)
 from .schemas import ZolnierzOut
 from .zaleznosci import get_broker, get_sesja
 
@@ -45,14 +53,17 @@ async def lifespan(app: FastAPI):
         await broker.zamknij()
 
 
-app = FastAPI(
-    title="Kwatermistrz API",
-    version=__version__,
-    lifespan=lifespan,
-)
+app = FastAPI(title="Kwatermistrz API", version=__version__, lifespan=lifespan)
 
-
-for modul in (wnioski, zatwierdzenia, organizacja, rozliczenia, slowniki, zolnierze):
+for modul in (
+    wnioski,
+    zatwierdzenia,
+    organizacja,
+    rozliczenia,
+    slowniki,
+    przynaleznosc,
+    zolnierze,
+):
     app.include_router(modul.router)
 
 

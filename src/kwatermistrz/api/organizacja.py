@@ -9,15 +9,54 @@ Zrobione:
 - S22IT1S0P2-27: `GET /delegacje/{id}/warianty-podrozy` – propozycje z rekomendacją (`Przejazd`, status propozycja),
   `POST /delegacje/{id}/wybor-podrozy` – wybór wariantu z przyczyną albo odrzucenie wszystkich
   → komunikat `Typ.WYBOR_TRANSPORTU`.
+- S22IT1S0P2-17: `POST /delegacje/{id}/przejazdy/{id_przejazdu}/odwolanie` – komunikat przewoźnika o odwołaniu
+  zarezerwowanego przejazdu → `Typ.ODWOLANIE_PRZEJAZDU`; `GET /delegacje/{id}/przejazdy-alternatywne` – propozycje
+  zastępcze; `POST /delegacje/{id}/wybor-przejazdu-alternatywnego` – wybór albo odrzucenie wszystkich
+  → `Typ.WYBOR_PRZEJAZDU_ALTERNATYWNEGO`.
+- S22IT1S0P2-41: `POST /przedsiewziecia/{id}/termin` – organizator zmienia termin zadania → `Typ.ZMIANA_TERMINU`
+  dla każdej zaplanowanej delegacji; `GET /delegacje/{id}/nowy-plan` – porównanie dotychczasowego i nowego planu;
+  `POST /delegacje/{id}/decyzja-nowego-planu` – potwierdzenie albo brak możliwości udziału
+  → `Typ.DECYZJA_NOWEGO_PLANU`.
+- S22IT1S0P2-40: `POST /delegacje/{id}/wybor-obiektu` – wybór obiektu z katalogu z kontrolą limitu noclegowego
+  → `Typ.WYBOR_OBIEKTU`; `POST /delegacje/{id}/decyzja-odstepstwa` – przełożony zgadza się na odstępstwo od limitu
+  albo odmawia → `Typ.DECYZJA_ODSTEPSTWA`.
+- S22IT1S0P2-42: `GET /delegacje/{id}/zlecenie-transportu` – stan opóźnionego zlecenia (ponowienia, przewidywany
+  termin); `POST /delegacje/{id}/oczekiwanie-na-zlecenie` – oczekiwanie albo rezygnacja → `Typ.DECYZJA_OCZEKIWANIA`.
+- S22IT1S0P2-15: `POST /delegacje/{id}/odrzucenie-zakwaterowania` – delegowany odrzuca wszystkie obiekty
+  → `Typ.ODRZUCENIE_ZAKWATEROWANIA` (sprawa u osoby odpowiedzialnej).
 """
 
+from datetime import date, time
+
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..agents.limit_noclegu import (
+    ZAJETE,
+    katalog_obiektow,
+    noclegi,
+    propozycje_w_limicie,
+    przelozony,
+    wniosek_o_odstepstwo,
+)
+from ..agents.opoznienia import W_TOKU, zlecenie_transportu
+from ..agents.zmiana_przejazdu import ETAPY_PRZED_PODROZA, przejazdy_alternatywne
+from ..agents.zmiana_terminu import delegacje_przedsiewziecia, oczekujaca_zmiana, ostatnia_zmiana
+from ..db import teraz
 from ..messaging import Broker, Komunikat, Typ
-from ..models import ObiektZakwaterowania, PolecenieWyjazdu, Status, StatusRezerwacji, Zakwaterowanie, Zolnierz
+from ..models import (
+    ObiektZakwaterowania,
+    Polaczenie,
+    PolecenieWyjazdu,
+    Przedsiewziecie,
+    Przejazd,
+    Status,
+    StatusRezerwacji,
+    Zakwaterowanie,
+    Zolnierz,
+)
 from ..podroze import (
     BladPodrozy,
     Kryterium,
@@ -105,6 +144,126 @@ async def wybor_podrozy(
     return await przyjmij_wybor(s, broker, id_delegacji, uzytkownik, wybor)
 
 
+# ---------------------------------------------------------------- S22IT1S0P2-17: odwołanie przejazdu
+
+
+class OdwolanieIn(BaseModel):
+    """Komunikat przewoźnika o odwołaniu zarezerwowanego kursu."""
+
+    przyczyna: str = Field(min_length=3, max_length=500)
+    przewoznik: str | None = Field(None, max_length=100)
+
+
+class WyborAlternatywyIn(BaseModel):
+    id_przejazdu: int | None = Field(None, gt=0)
+    odrzuc_wszystkie: bool = False
+    uzasadnienie: str = Field("", max_length=500)
+
+    @model_validator(mode="after")
+    def sprawdz(self):
+        if self.odrzuc_wszystkie:
+            if self.id_przejazdu is not None:
+                raise ValueError("Odrzucenie wszystkich nie może zawierać wybranego przejazdu")
+            if not self.uzasadnienie.strip():
+                raise ValueError("Podaj przyczynę odrzucenia wszystkich przejazdów alternatywnych")
+        elif self.id_przejazdu is None:
+            raise ValueError("Wybierz przejazd alternatywny")
+        return self
+
+
+@router.post("/delegacje/{id_delegacji}/przejazdy/{id_przejazdu}/odwolanie", status_code=202)
+async def odwolanie_przejazdu(
+    id_delegacji: str,
+    id_przejazdu: int,
+    odwolanie: OdwolanieIn,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+):
+    """Przewoźnik odwołuje zarezerwowany przejazd przed rozpoczęciem podróży (integracja symulowana).
+
+    Agent Monitorujący zapisze odwołanie, przygotuje przejazdy alternatywne i powiadomi delegowanego.
+    """
+    d = pobierz_delegacje(s, id_delegacji)
+    r = s.get(Przejazd, id_przejazdu)
+    if r is None or r.id_delegacji != id_delegacji:
+        raise HTTPException(404, "Nie znaleziono przejazdu tej delegacji")
+    if r.status != StatusRezerwacji.WYBRANA:
+        raise HTTPException(409, "Odwołać można tylko zarezerwowany przejazd")
+    if d.status not in ETAPY_PRZED_PODROZA or r.data_przejazdu < teraz().date():
+        raise HTTPException(409, "Podróż już się rozpoczęła – zmianę obsługuje się w trakcie wyjazdu")
+    przyczyna = odwolanie.przyczyna.strip()
+    if odwolanie.przewoznik:
+        przyczyna = f"{odwolanie.przewoznik.strip()}: {przyczyna}"
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.ODWOLANIE_PRZEJAZDU,
+            id_delegacji=id_delegacji,
+            dane={"id_przejazdu": id_przejazdu, "przyczyna": przyczyna},
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Odwołanie przekazane do Agenta Monitorującego"}
+
+
+def opis_alternatywy(s: Session, r: Przejazd) -> dict:
+    p = s.get(Polaczenie, r.id_polaczenia) if r.id_polaczenia else None
+    return {
+        "id_przejazdu": r.id_przejazdu,
+        "kierunek": r.kierunek,
+        "data_przejazdu": r.data_przejazdu,
+        "srodek_transportu": r.srodek_transportu,
+        "przewoznik": p.przewoznik if p else None,
+        "godzina_odjazdu": p.godzina_odjazdu if p else None,
+        "godzina_przyjazdu": p.godzina_przyjazdu if p else None,
+        "koszt": r.koszt,
+        "rekomendowany": r.rekomendowany,
+        "uzasadnienie": r.uzasadnienie,
+    }
+
+
+@router.get("/delegacje/{id_delegacji}/przejazdy-alternatywne")
+def alternatywy_przejazdu(
+    id_delegacji: str,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    d = dostep_do_podrozy(s, id_delegacji, uzytkownik)
+    return [opis_alternatywy(s, r) for r in przejazdy_alternatywne(s, d)]
+
+
+async def przyjmij_wybor_alternatywy(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: WyborAlternatywyIn
+) -> dict:
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if u.id_zolnierza != d.id_zolnierza:
+        raise HTTPException(403, "Przejazd alternatywny wybiera delegowany")
+    propozycje = przejazdy_alternatywne(s, d)
+    if not propozycje:
+        raise HTTPException(409, "Brak przejazdów alternatywnych oczekujących na wybór")
+    if not wybor.odrzuc_wszystkie and all(p.id_przejazdu != wybor.id_przejazdu for p in propozycje):
+        raise HTTPException(409, "Wybierz jeden z przedstawionych przejazdów alternatywnych")
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.WYBOR_PRZEJAZDU_ALTERNATYWNEGO,
+            id_delegacji=id_delegacji,
+            dane={**wybor.model_dump(), "uzasadnienie": wybor.uzasadnienie.strip(), "id_osoby": u.id_zolnierza},
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Wybór przekazany do Agenta Monitorującego"}
+
+
+@router.post("/delegacje/{id_delegacji}/wybor-przejazdu-alternatywnego", status_code=202)
+async def wybor_przejazdu_alternatywnego(
+    id_delegacji: str,
+    wybor: WyborAlternatywyIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return await przyjmij_wybor_alternatywy(s, broker, id_delegacji, uzytkownik, wybor)
+
+
 # ---------------------------------------------------------------- S22IT1S0P2-38: polecenie wyjazdu
 
 
@@ -181,7 +340,9 @@ async def wybierz_zakwaterowanie(
             Zakwaterowanie.status.in_([StatusRezerwacji.WYBRANA, StatusRezerwacji.DO_DECYZJI_PRZELOZONEGO]),
         )
     )
-    if juz_wybrane is not None or z.status != StatusRezerwacji.PROPOZYCJA:
+    # S22IT1S0P2-40 (2a): wniosek o odstępstwo dla wstrzymanego obiektu, gdy nie ma obiektów w limicie
+    wniosek_dla_wstrzymanego = z.status == StatusRezerwacji.WSTRZYMANA and not propozycje_w_limicie(s, d)
+    if juz_wybrane is not None or (z.status != StatusRezerwacji.PROPOZYCJA and not wniosek_dla_wstrzymanego):
         raise HTTPException(409, "Zakwaterowanie zostało już wybrane")
     uzasadnienie = (wybor.uzasadnienie or "").strip()
     if z.wymaga_odstepstwa and not uzasadnienie:
@@ -190,3 +351,320 @@ async def wybierz_zakwaterowanie(
     dane = {"id_zakwaterowania": z.id_zakwaterowania, "uzasadnienie": uzasadnienie or None}
     await broker.publikuj(Komunikat(typ=Typ.WYBOR_ZAKWATEROWANIA, id_delegacji=id_delegacji, dane=dane))
     return {"przyjeto": True}
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-40: limit noclegowy i odstępstwo
+
+
+class WyborObiektuIn(BaseModel):
+    id_obiektu: str = Field(min_length=1, max_length=20)
+
+
+async def przyjmij_wybor_obiektu(s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, id_obiektu: str) -> dict:
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if u.id_zolnierza != d.id_zolnierza:
+        raise HTTPException(403, "Obiekt zakwaterowania wybiera delegowany")
+    if d.status != Status.ZATWIERDZONY:
+        raise HTTPException(409, "Zakwaterowanie wybiera się po zatwierdzeniu wniosku")
+    if all(o.id_obiektu != id_obiektu for o in katalog_obiektow(s, d)):
+        raise HTTPException(409, "Wybierz obiekt z katalogu w miejscowości zadania")
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.WYBOR_OBIEKTU,
+            id_delegacji=id_delegacji,
+            dane={"id_obiektu": id_obiektu, "id_osoby": u.id_zolnierza},
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Wybór przekazany – system sprawdzi limit noclegowy i budżet jednostki"}
+
+
+@router.post("/delegacje/{id_delegacji}/wybor-obiektu", status_code=202)
+async def wybor_obiektu(
+    id_delegacji: str,
+    wybor: WyborObiektuIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Delegowany wybiera obiekt spoza propozycji; obiekt ponad limitem – rezerwacja zostanie wstrzymana."""
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return await przyjmij_wybor_obiektu(s, broker, id_delegacji, uzytkownik, wybor.id_obiektu)
+
+
+class DecyzjaOdstepstwaIn(BaseModel):
+    zgoda: bool
+    uzasadnienie: str = Field("", max_length=500)
+
+    @model_validator(mode="after")
+    def sprawdz(self):
+        if not self.zgoda and not self.uzasadnienie.strip():
+            raise ValueError("Podaj przyczynę odmowy odstępstwa")
+        return self
+
+
+async def przyjmij_decyzje_odstepstwa(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: DecyzjaOdstepstwaIn
+) -> dict:
+    d = pobierz_delegacje(s, id_delegacji)
+    if u.id_zolnierza != przelozony(s, d):
+        raise HTTPException(403, "O odstępstwie od limitu decyduje przełożony delegowanego")
+    if wniosek_o_odstepstwo(s, d) is None:
+        raise HTTPException(409, "Brak wniosku o odstępstwo oczekującego na decyzję")
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.DECYZJA_ODSTEPSTWA,
+            id_delegacji=id_delegacji,
+            dane={"zgoda": decyzja.zgoda, "uzasadnienie": decyzja.uzasadnienie.strip(), "id_osoby": u.id_zolnierza},
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Decyzja przekazana do Agenta Zakwaterowania"}
+
+
+@router.post("/delegacje/{id_delegacji}/decyzja-odstepstwa", status_code=202)
+async def decyzja_odstepstwa(
+    id_delegacji: str,
+    decyzja: DecyzjaOdstepstwaIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return await przyjmij_decyzje_odstepstwa(s, broker, id_delegacji, uzytkownik, decyzja)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-41: zmiana terminu zadania
+
+
+class ZmianaTerminuIn(BaseModel):
+    """Nowy termin przedsięwzięcia podany przez organizatora zadania."""
+
+    data_rozpoczecia: date
+    data_zakonczenia: date
+    godzina_rozpoczecia: time | None = None
+    powod: str | None = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def sprawdz(self):
+        if self.data_zakonczenia < self.data_rozpoczecia:
+            raise ValueError("Data zakończenia nie może poprzedzać daty rozpoczęcia")
+        return self
+
+
+@router.post("/przedsiewziecia/{id_przedsiewziecia}/termin", status_code=202)
+async def zmiana_terminu_zadania(
+    id_przedsiewziecia: str,
+    zmiana: ZmianaTerminuIn,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+):
+    """Organizator zmienia termin zadania (integracja symulowana, jak komunikat przewoźnika w S22IT1S0P2-17).
+
+    Agent Monitorujący przygotuje nowy plan każdej zaplanowanej delegacji i poprosi delegowanego o potwierdzenie.
+    """
+    p = s.get(Przedsiewziecie, id_przedsiewziecia)
+    if p is None:
+        raise HTTPException(404, "Nie znaleziono przedsięwzięcia")
+    if zmiana.data_rozpoczecia <= teraz().date():
+        raise HTTPException(422, "Nowy termin musi rozpoczynać się w przyszłości")
+    godzina = zmiana.godzina_rozpoczecia or p.godzina_rozpoczecia
+    if (zmiana.data_rozpoczecia, zmiana.data_zakonczenia, godzina) == (
+        p.data_rozpoczecia,
+        p.data_zakonczenia,
+        p.godzina_rozpoczecia,
+    ):
+        raise HTTPException(409, "Termin zadania się nie zmienił")
+    dane = {
+        "stary_start": p.data_rozpoczecia.isoformat(),
+        "stary_koniec": p.data_zakonczenia.isoformat(),
+        "nowy_start": zmiana.data_rozpoczecia.isoformat(),
+        "nowy_koniec": zmiana.data_zakonczenia.isoformat(),
+        "powod": (zmiana.powod or "").strip() or None,
+    }
+    if p.pierwotna_data_zakonczenia is None:
+        p.pierwotna_data_zakonczenia = p.data_zakonczenia
+    p.data_rozpoczecia, p.data_zakonczenia, p.godzina_rozpoczecia = (
+        zmiana.data_rozpoczecia,
+        zmiana.data_zakonczenia,
+        godzina,
+    )
+    delegacje = [d.id_delegacji for d in delegacje_przedsiewziecia(s, id_przedsiewziecia)]
+    s.commit()  # agent musi widzieć nowy termin, zanim dostanie zdarzenie
+    for id_delegacji in delegacje:
+        await broker.publikuj(Komunikat(typ=Typ.ZMIANA_TERMINU, id_delegacji=id_delegacji, dane=dane))
+    return {"przyjeto": True, "delegacje": delegacje}
+
+
+def porownanie_planow(s: Session, d) -> dict | None:
+    """Ostatnia zmiana terminu delegacji z porównaniem planów – wspólne dla API i ekranu."""
+    z = ostatnia_zmiana(s, d)
+    if z is None:
+        return None
+    return {
+        "id_zmiany": z.id_zmiany,
+        "status": z.status,
+        "powod": z.powod,
+        "data_zgloszenia": z.data_zgloszenia,
+        "dotychczasowy": z.stary_plan,
+        "nowy": z.nowy_plan,
+        "roznica_kosztu": z.roznica_kosztu,
+        "uzasadnienie": z.uzasadnienie,
+    }
+
+
+@router.get("/delegacje/{id_delegacji}/nowy-plan")
+def nowy_plan(
+    id_delegacji: str,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    wynik = porownanie_planow(s, dostep_do_podrozy(s, id_delegacji, uzytkownik))
+    if wynik is None:
+        raise HTTPException(404, "Termin zadania tej delegacji nie był zmieniany")
+    return wynik
+
+
+class DecyzjaPlanuIn(BaseModel):
+    potwierdz: bool
+    uzasadnienie: str = Field("", max_length=500)
+
+    @model_validator(mode="after")
+    def sprawdz(self):
+        if not self.potwierdz and not self.uzasadnienie.strip():
+            raise ValueError("Podaj przyczynę braku możliwości udziału w nowym terminie")
+        return self
+
+
+async def przyjmij_decyzje_planu(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: DecyzjaPlanuIn
+) -> dict:
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if u.id_zolnierza != d.id_zolnierza:
+        raise HTTPException(403, "O nowym planie decyduje delegowany")
+    if oczekujaca_zmiana(s, d) is None:
+        raise HTTPException(409, "Brak nowego planu oczekującego na decyzję")
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.DECYZJA_NOWEGO_PLANU,
+            id_delegacji=id_delegacji,
+            dane={
+                "potwierdz": decyzja.potwierdz,
+                "uzasadnienie": decyzja.uzasadnienie.strip(),
+                "id_osoby": u.id_zolnierza,
+            },
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Decyzja przekazana do Agenta Monitorującego"}
+
+
+@router.post("/delegacje/{id_delegacji}/decyzja-nowego-planu", status_code=202)
+async def decyzja_nowego_planu(
+    id_delegacji: str,
+    decyzja: DecyzjaPlanuIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return await przyjmij_decyzje_planu(s, broker, id_delegacji, uzytkownik, decyzja)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-42: opóźnienie realizacji zlecenia
+
+
+@router.get("/delegacje/{id_delegacji}/zlecenie-transportu")
+def stan_zlecenia_transportu(
+    id_delegacji: str,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    z = zlecenie_transportu(s, dostep_do_podrozy(s, id_delegacji, uzytkownik))
+    if z is None:
+        raise HTTPException(404, "Zlecenie transportu tej delegacji nie przekroczyło czasu realizacji")
+    return {
+        "status": z.status,
+        "data_zlecenia": z.data_zlecenia,
+        "liczba_ponowien": z.liczba_ponowien,
+        "przewidywany_termin": z.przewidywany_termin,
+        "data_zakonczenia": z.data_zakonczenia,
+        "incydent": z.incydent,
+    }
+
+
+class OczekiwanieIn(BaseModel):
+    czekam: bool
+    powod: str = Field("", max_length=500)
+
+
+async def przyjmij_decyzje_oczekiwania(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: OczekiwanieIn
+) -> dict:
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if u.id_zolnierza != d.id_zolnierza:
+        raise HTTPException(403, "O oczekiwaniu na realizację zlecenia decyduje delegowany")
+    z = zlecenie_transportu(s, d)
+    if z is None or z.status not in W_TOKU:
+        raise HTTPException(409, "Brak opóźnionego zlecenia oczekującego na decyzję")
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.DECYZJA_OCZEKIWANIA,
+            id_delegacji=id_delegacji,
+            dane={"czekam": decyzja.czekam, "powod": decyzja.powod.strip(), "id_osoby": u.id_zolnierza},
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Decyzja przekazana do Agenta Monitorującego"}
+
+
+@router.post("/delegacje/{id_delegacji}/oczekiwanie-na-zlecenie", status_code=202)
+async def oczekiwanie_na_zlecenie(
+    id_delegacji: str,
+    decyzja: OczekiwanieIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return await przyjmij_decyzje_oczekiwania(s, broker, id_delegacji, uzytkownik, decyzja)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-15: odrzucenie wszystkich obiektów
+
+
+class OdrzucenieZakwaterowaniaIn(BaseModel):
+    przyczyna: str = Field(min_length=3, max_length=500)
+
+
+async def przyjmij_odrzucenie_zakwaterowania(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, przyczyna: str
+) -> dict:
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if u.id_zolnierza != d.id_zolnierza:
+        raise HTTPException(403, "Propozycje zakwaterowania odrzuca delegowany")
+    if d.status != Status.ZATWIERDZONY or noclegi(s, d, *ZAJETE):
+        raise HTTPException(409, "Zakwaterowanie zostało już wybrane")
+    if not noclegi(s, d, StatusRezerwacji.PROPOZYCJA, StatusRezerwacji.WSTRZYMANA):
+        raise HTTPException(409, "Brak propozycji zakwaterowania do odrzucenia")
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.ODRZUCENIE_ZAKWATEROWANIA,
+            id_delegacji=id_delegacji,
+            dane={"przyczyna": przyczyna.strip(), "id_osoby": u.id_zolnierza},
+        )
+    )
+    return {"przyjeto": True, "komunikat": "Sprawa zakwaterowania zostanie przekazana osobie odpowiedzialnej"}
+
+
+@router.post("/delegacje/{id_delegacji}/odrzucenie-zakwaterowania", status_code=202)
+async def odrzucenie_zakwaterowania(
+    id_delegacji: str,
+    odrzucenie: OdrzucenieZakwaterowaniaIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return await przyjmij_odrzucenie_zakwaterowania(s, broker, id_delegacji, uzytkownik, odrzucenie.przyczyna)
