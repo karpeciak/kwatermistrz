@@ -60,6 +60,21 @@ async def chron_formularze(request: Request) -> None:
     sprawdz_csrf(request, token)
 
 
+def wymagaj_uprawnienia_do_rejestracji(
+    operator: Zolnierz,
+    wymagana_rola: str,
+    *,
+    id_jednostki: str | None = None,
+) -> None:
+    if operator.rola == wymagana_rola:
+        if wymagana_rola == "kwatermistrz":
+            return
+        if wymagana_rola == "ewidencja_osobowa" and id_jednostki is not None and operator.id_jednostki == id_jednostki:
+            return
+
+    raise HTTPException(403, "Brak uprawnień do tej rejestracji.")
+
+
 def dostep_do_podrozy(s: Session, id_delegacji: str, u: Zolnierz, zapis: bool = False) -> Delegacja:
     d = pobierz_delegacje(s, id_delegacji)
     if u.id_zolnierza not in (d.id_zolnierza, d.id_zatwierdzajacego):

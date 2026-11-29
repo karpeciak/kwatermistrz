@@ -145,6 +145,22 @@ ZOLNIERZE = [
         funkcja="Mechanik",
         **_PODWLADNY,
     ),
+    dict(
+        id_zolnierza="DEMO-KWATERMISTRZ",
+        stopien="kpt.",
+        imie_nazwisko="Joanna Lis",
+        funkcja="Kwatermistrz",
+        rola="kwatermistrz",
+        **_JW,
+    ),
+    dict(
+        id_zolnierza="DEMO-EWIDENCJA",
+        stopien="sierż.",
+        imie_nazwisko="Tomasz Maj",
+        funkcja="Prowadzący ewidencję osobową",
+        rola="ewidencja_osobowa",
+        **_JW,
+    ),
 ]
 
 PRZEDSIEWZIECIA = [
@@ -300,7 +316,7 @@ def _uzupelnij_historie_przynaleznosci(s: Session) -> None:
 def zaladuj_dane_poczatkowe(s: Session) -> None:
     _uzupelnij(s, Agent, AGENCI)
     _uzupelnij(s, Jednostka, JEDNOSTKI)
-    _uzupelnij(s, Zolnierz, ZOLNIERZE, nie_aktualizuj={"id_jednostki"})
+    _uzupelnij(s, Zolnierz, ZOLNIERZE, nie_aktualizuj={"id_jednostki", "rola"})
     s.get(Zolnierz, "ZOL-001").id_zastepcy = "ZOL-002"
     _uzupelnij_historie_przynaleznosci(s)
     # S22IT1S0P2-41: termin zmieniony przez organizatora nie wraca do wartości z danych startowych
