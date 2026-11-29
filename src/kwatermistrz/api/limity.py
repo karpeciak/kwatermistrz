@@ -19,13 +19,6 @@ router = APIRouter(
 )
 
 
-def wymagaj_dostepu_do_limitow(operator: Zolnierz, id_jednostki: str) -> None:
-    """Kwatermistrz zarządza limitami wyłącznie swojej jednostki."""
-    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
-    if operator.id_jednostki != id_jednostki:
-        raise HTTPException(403, "Brak uprawnień do limitów tej jednostki")
-
-
 class LimitIn(BaseModel):
     kwota: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     obowiazuje_od: date
@@ -88,7 +81,7 @@ def lista_limitow(
     s: Session = Depends(get_sesja),
     operator: Zolnierz = Depends(uzytkownik_sesji),
 ):
-    wymagaj_dostepu_do_limitow(operator, id_jednostki)
+    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
     return limity_jednostki(s, id_jednostki)
 
 
@@ -99,5 +92,5 @@ def dodaj_limit(
     s: Session = Depends(get_sesja),
     operator: Zolnierz = Depends(uzytkownik_sesji),
 ):
-    wymagaj_dostepu_do_limitow(operator, id_jednostki)
+    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
     return zarejestruj_limit(s, id_jednostki, dane)
