@@ -27,18 +27,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
-from ..limity_finansowe import budzet_i_wykorzystanie
 from ..messaging import Komunikat, Typ
 from ..models import DokumentKosztowy, Rozliczenie, StatusRozliczenia
-from ..przynaleznosc import jednostka_delegacji
-from ..stawki import (
-    DIETA_KRAJOWA,
-    LIMIT_NOCLEGOWY,
-    POTRACENIE_ZA_POSILEK,
-    RYCZALT_DOJAZDY,
-    RYCZALT_NOCLEG,
-    szacuj_koszt,
-)
+from ..stawki import DIETA_KRAJOWA, LIMIT_NOCLEGOWY, POTRACENIE_ZA_POSILEK, RYCZALT_DOJAZDY, RYCZALT_NOCLEG
 from .base import Agent, Kontekst, pobierz_delegacje
 
 GROSZ = Decimal("0.01")
@@ -168,18 +159,6 @@ class AgentRozliczen(Agent):
             f"ryczałty {w.ryczalty:.2f} zł"
         )
         ktx.opis = f"Należność {w.kwota_naleznosci:.2f} zł ({skladniki})"
-        jednostka = jednostka_delegacji(s, d)
-        if jednostka is not None:
-            przyznany, wykorzystany = budzet_i_wykorzystanie(s, jednostka, d.data_wyjazdu)
-            szacunek = d.szacowany_koszt
-            if szacunek is None:
-                szacunek = szacuj_koszt(d.data_wyjazdu, d.data_powrotu, d.potrzeba_zakwaterowania) or Decimal("0")
-            if wykorzystany - szacunek + w.kwota_naleznosci > przyznany:
-                ponad_limit.append(
-                    f"limit jednostki: należność {w.kwota_naleznosci:.2f} zł, "
-                    f"budżet po rozliczeniu {wykorzystany - szacunek + w.kwota_naleznosci:.2f} zł "
-                    f"przy limicie {przyznany:.2f} zł"
-                )
         if ponad_limit:
             ktx.ostrzezenie("Przekroczenie limitu – " + "; ".join(ponad_limit))
         ktx.decyzja(
