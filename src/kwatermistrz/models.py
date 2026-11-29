@@ -97,6 +97,7 @@ class Zolnierz(Base):
     id_jednostki: Mapped[str] = mapped_column(ForeignKey("jednostka.id_jednostki"))
     pododdzial: Mapped[str | None] = mapped_column(String(100))
     funkcja: Mapped[str | None] = mapped_column(String(100))
+    rola: Mapped[str | None] = mapped_column(String(30))
     # Struktura podległości (S22IT1S0P2-13)
     id_przelozonego: Mapped[str | None] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
     id_zastepcy: Mapped[str | None] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
