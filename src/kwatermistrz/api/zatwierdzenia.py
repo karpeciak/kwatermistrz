@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..agents.zatwierdzenia import TYP_KONTROLI_BUDZETU
-from ..limity_finansowe import budzet_na_dzien
+from ..limity_finansowe import budzet_i_wykorzystanie, limit_na_dzien
 from ..messaging import Broker, Komunikat, Typ
 from ..models import Delegacja, Jednostka, LogDecyzji, LogOperacji, Status, Zolnierz
 from ..stawki import szacuj_koszt
@@ -84,8 +84,8 @@ def budzet_jednostki(
     if j is None:
         return None
     # wykorzystany = zaangażowany w zatwierdzone delegacje + wydatkowany z rozliczeń (S22IT1S0P2-66)
-    wykorzystany = (j.budzet_wykorzystany or Decimal("0")) + (j.budzet_wydatkowany or Decimal("0"))
-    return Budzet(przyznany=budzet_na_dzien(s, j, data_wyjazdu), wykorzystany=wykorzystany)
+    przyznany, wykorzystany = budzet_i_wykorzystanie(s, j, data_wyjazdu)
+    return Budzet(przyznany=przyznany, wykorzystany=wykorzystany)
 
 
 def oczekujace_na_decyzje(s: Session, id_przelozonego: str) -> list[Delegacja]:
@@ -152,18 +152,23 @@ async def decyzja_zbiorcza(
 
     koszty = {d.id_delegacji: koszt_delegacji(d) or Decimal("0") for d in wybrane}
     wynik.koszt_laczny = sum(koszty.values(), Decimal("0"))
-    przekroczenia: dict[str, str] = {}
+    przekroczenia: dict[tuple[str, int | None], str] = {}
     if decyzja == "Zgoda":
-        koszty_jednostek: dict[str, Decimal] = {}
+        koszty_okresow: dict[tuple[str, int | None], Decimal] = {}
+        daty_okresow = {}
+        okresy_delegacji = {}
         for d in wybrane:
             id_jednostki = d.id_jednostki or przelozony.id_jednostki
-            koszty_jednostek[id_jednostki] = koszty_jednostek.get(id_jednostki, Decimal("0")) + koszty[d.id_delegacji]
-        for id_jednostki, koszt in koszty_jednostek.items():
-            daty = [d.data_wyjazdu for d in wybrane if (d.id_jednostki or przelozony.id_jednostki) == id_jednostki]
-            budzety = [budzet_jednostki(s, przelozony, id_jednostki, data) for data in daty]
-            budzet = min(budzety, key=lambda b: b.pozostaly) if budzety else None
+            jednostka = s.get(Jednostka, id_jednostki)
+            limit = limit_na_dzien(s, jednostka, d.data_wyjazdu) if jednostka is not None else None
+            klucz = (id_jednostki, limit.id_limitu if limit is not None else None)
+            okresy_delegacji[d.id_delegacji] = klucz
+            daty_okresow[klucz] = d.data_wyjazdu
+            koszty_okresow[klucz] = koszty_okresow.get(klucz, Decimal("0")) + koszty[d.id_delegacji]
+        for (id_jednostki, id_limitu), koszt in koszty_okresow.items():
+            budzet = budzet_jednostki(s, przelozony, id_jednostki, daty_okresow[(id_jednostki, id_limitu)])
             if budzet is not None and koszt > budzet.pozostaly:
-                przekroczenia[id_jednostki] = (
+                przekroczenia[(id_jednostki, id_limitu)] = (
                     f"Łączny koszt zatwierdzanych wniosków jednostki {id_jednostki} ({zl(koszt)}) przekracza "
                     f"dostępny budżet jednostki ({zl(budzet.pozostaly)})"
                 )
@@ -175,8 +180,7 @@ async def decyzja_zbiorcza(
             "uzasadnienie": uzasadnienie,
             "koszt": str(koszty[d.id_delegacji]),
         }
-        id_jednostki = d.id_jednostki or przelozony.id_jednostki
-        przekroczenie = przekroczenia.get(id_jednostki)
+        przekroczenie = przekroczenia.get(okresy_delegacji[d.id_delegacji]) if decyzja == "Zgoda" else None
         if przekroczenie:
             dane["przekroczenie_budzetu"] = przekroczenie
         await broker.publikuj(Komunikat(typ=Typ.DECYZJA_PRZELOZONEGO, id_delegacji=d.id_delegacji, dane=dane))
@@ -225,6 +229,11 @@ def zestawienie_do_zatwierdzenia(id_osoby: str, s: Session = Depends(get_sesja))
                 "data_wyjazdu": d.data_wyjazdu,
                 "data_powrotu": d.data_powrotu,
                 "szacowany_koszt": koszt_delegacji(d),
+                "budzet_dnia": (
+                    budzet_jednostki(s, przelozony, d.id_jednostki or przelozony.id_jednostki, d.data_wyjazdu)
+                    if d.data_wyjazdu is not None
+                    else None
+                ),
                 "wstrzymany_budzet": d.id_delegacji in wstrzymane,
             }
         )
