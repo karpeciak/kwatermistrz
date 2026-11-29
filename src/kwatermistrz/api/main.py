@@ -32,9 +32,10 @@ from . import (
     slowniki,
     wnioski,
     zatwierdzenia,
+    zolnierze,
 )
 from .schemas import ZolnierzOut
-from .zaleznosci import get_broker, get_sesja
+from .zaleznosci import get_broker, get_sesja, uzytkownik_sesji
 
 __all__ = ["app", "get_broker", "get_sesja"]
 
@@ -55,6 +56,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Kwatermistrz API", version=__version__, lifespan=lifespan)
+
 for modul in (
     wnioski,
     zatwierdzenia,
@@ -63,8 +65,10 @@ for modul in (
     slowniki,
     jednostki,
     przynaleznosc,
+    zolnierze,
 ):
     app.include_router(modul.router)
+
 
 # Interfejs użytkownika (strony pod /app) – src/kwatermistrz/web/
 app.include_router(strony.router)
@@ -84,5 +88,9 @@ def health() -> dict:
 
 
 @app.get("/zolnierze", response_model=list[ZolnierzOut], tags=["System"])
-def lista_zolnierzy(s: Session = Depends(get_sesja)):
-    return s.scalars(select(Zolnierz).order_by(Zolnierz.id_zolnierza)).all()
+def lista_zolnierzy(
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    zapytanie = select(Zolnierz).where(Zolnierz.id_jednostki == uzytkownik.id_jednostki).order_by(Zolnierz.id_zolnierza)
+    return s.scalars(zapytanie).all()
