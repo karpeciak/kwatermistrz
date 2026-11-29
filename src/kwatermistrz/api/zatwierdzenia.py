@@ -17,7 +17,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..agents.zatwierdzenia import TYP_KONTROLI_BUDZETU
-from ..limity_finansowe import budzet_i_wykorzystanie, limit_na_dzien
 from ..messaging import Broker, Komunikat, Typ
 from ..models import Delegacja, Jednostka, LogDecyzji, LogOperacji, Status, Zolnierz
 from ..stawki import szacuj_koszt
@@ -76,16 +75,14 @@ def koszt_delegacji(d: Delegacja) -> Decimal | None:
     return szacuj_koszt(d.data_wyjazdu, d.data_powrotu, d.potrzeba_zakwaterowania)
 
 
-def budzet_jednostki(
-    s: Session, przelozony: Zolnierz, id_jednostki: str | None = None, data_wyjazdu=None
-) -> Budzet | None:
+def budzet_jednostki(s: Session, przelozony: Zolnierz, id_jednostki: str | None = None) -> Budzet | None:
     """Budżet delegacji jednostki przełożonego: przyznany, wykorzystany, pozostały."""
     j = s.get(Jednostka, id_jednostki or przelozony.id_jednostki)
     if j is None:
         return None
     # wykorzystany = zaangażowany w zatwierdzone delegacje + wydatkowany z rozliczeń (S22IT1S0P2-66)
-    przyznany, wykorzystany = budzet_i_wykorzystanie(s, j, data_wyjazdu)
-    return Budzet(przyznany=przyznany, wykorzystany=wykorzystany)
+    wykorzystany = (j.budzet_wykorzystany or Decimal("0")) + (j.budzet_wydatkowany or Decimal("0"))
+    return Budzet(przyznany=j.budzet_delegacji or Decimal("0"), wykorzystany=wykorzystany)
 
 
 def oczekujace_na_decyzje(s: Session, id_przelozonego: str) -> list[Delegacja]:
@@ -152,23 +149,16 @@ async def decyzja_zbiorcza(
 
     koszty = {d.id_delegacji: koszt_delegacji(d) or Decimal("0") for d in wybrane}
     wynik.koszt_laczny = sum(koszty.values(), Decimal("0"))
-    przekroczenia: dict[tuple[str, int | None], str] = {}
+    przekroczenia: dict[str, str] = {}
     if decyzja == "Zgoda":
-        koszty_okresow: dict[tuple[str, int | None], Decimal] = {}
-        daty_okresow = {}
-        okresy_delegacji = {}
+        koszty_jednostek: dict[str, Decimal] = {}
         for d in wybrane:
             id_jednostki = d.id_jednostki or przelozony.id_jednostki
-            jednostka = s.get(Jednostka, id_jednostki)
-            limit = limit_na_dzien(s, jednostka, d.data_wyjazdu) if jednostka is not None else None
-            klucz = (id_jednostki, limit.id_limitu if limit is not None else None)
-            okresy_delegacji[d.id_delegacji] = klucz
-            daty_okresow[klucz] = d.data_wyjazdu
-            koszty_okresow[klucz] = koszty_okresow.get(klucz, Decimal("0")) + koszty[d.id_delegacji]
-        for (id_jednostki, id_limitu), koszt in koszty_okresow.items():
-            budzet = budzet_jednostki(s, przelozony, id_jednostki, daty_okresow[(id_jednostki, id_limitu)])
+            koszty_jednostek[id_jednostki] = koszty_jednostek.get(id_jednostki, Decimal("0")) + koszty[d.id_delegacji]
+        for id_jednostki, koszt in koszty_jednostek.items():
+            budzet = budzet_jednostki(s, przelozony, id_jednostki)
             if budzet is not None and koszt > budzet.pozostaly:
-                przekroczenia[(id_jednostki, id_limitu)] = (
+                przekroczenia[id_jednostki] = (
                     f"Łączny koszt zatwierdzanych wniosków jednostki {id_jednostki} ({zl(koszt)}) przekracza "
                     f"dostępny budżet jednostki ({zl(budzet.pozostaly)})"
                 )
@@ -180,7 +170,8 @@ async def decyzja_zbiorcza(
             "uzasadnienie": uzasadnienie,
             "koszt": str(koszty[d.id_delegacji]),
         }
-        przekroczenie = przekroczenia.get(okresy_delegacji[d.id_delegacji]) if decyzja == "Zgoda" else None
+        id_jednostki = d.id_jednostki or przelozony.id_jednostki
+        przekroczenie = przekroczenia.get(id_jednostki)
         if przekroczenie:
             dane["przekroczenie_budzetu"] = przekroczenie
         await broker.publikuj(Komunikat(typ=Typ.DECYZJA_PRZELOZONEGO, id_delegacji=d.id_delegacji, dane=dane))
@@ -229,11 +220,6 @@ def zestawienie_do_zatwierdzenia(id_osoby: str, s: Session = Depends(get_sesja))
                 "data_wyjazdu": d.data_wyjazdu,
                 "data_powrotu": d.data_powrotu,
                 "szacowany_koszt": koszt_delegacji(d),
-                "budzet_dnia": (
-                    budzet_jednostki(s, przelozony, d.id_jednostki or przelozony.id_jednostki, d.data_wyjazdu)
-                    if d.data_wyjazdu is not None
-                    else None
-                ),
                 "wstrzymany_budzet": d.id_delegacji in wstrzymane,
             }
         )
