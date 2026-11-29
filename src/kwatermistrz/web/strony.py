@@ -522,8 +522,9 @@ def _widok_zolnierzy(
     blad: str = "",
     status: int = 200,
 ):
-    zolnierze = s.scalars(select(Zolnierz).order_by(Zolnierz.id_zolnierza)).all()
-    jednostki = s.scalars(select(Jednostka).order_by(Jednostka.nazwa, Jednostka.id_jednostki)).all()
+    zapytanie = select(Zolnierz).where(Zolnierz.id_jednostki == uzytkownik.id_jednostki).order_by(Zolnierz.id_zolnierza)
+    zolnierze = s.scalars(zapytanie).all()
+    jednostki = s.scalars(select(Jednostka).where(Jednostka.id_jednostki == uzytkownik.id_jednostki)).all()
     odpowiedz = strona(
         request,
         s,
@@ -574,7 +575,7 @@ def dodaj_zolnierza(
 
     try:
         dane = ZolnierzIn.model_validate(formularz)
-        zarejestruj_zolnierza(dane, s)
+        zarejestruj_zolnierza(dane, s, operator=uzytkownik)
     except ValidationError as exc:
         blad = exc.errors()[0]
         etykiety = {

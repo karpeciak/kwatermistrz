@@ -6,7 +6,7 @@ from pomoc_sesji import zaloguj_z_csrf
 
 from kwatermistrz.api.main import app
 from kwatermistrz.db import sesja
-from kwatermistrz.models import Zolnierz
+from kwatermistrz.models import Jednostka, Zolnierz
 
 DANE = {
     "id_zolnierza": "ZOL-8090",
@@ -18,7 +18,7 @@ DANE = {
 
 def test_poprawna_rejestracja_zolnierza():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         odpowiedz = klient.post("/zolnierze", json=DANE)
 
@@ -39,7 +39,7 @@ def test_poprawna_rejestracja_zolnierza():
 
 def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
         token = klient.headers.pop("X-CSRF-Token")
         formularz = {
             **DANE,
@@ -72,7 +72,7 @@ def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
 
 def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
         formularz = {
             **DANE,
             "id_zolnierza": "ZOL-001",
@@ -91,7 +91,7 @@ def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
 
 def test_formularz_wyjasnia_spacje_w_identyfikatorze_zolnierza():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
         formularz = {
             **DANE,
             "id_zolnierza": "ZOL 008",
@@ -107,7 +107,7 @@ def test_formularz_wyjasnia_spacje_w_identyfikatorze_zolnierza():
 
 def test_formularz_bez_tokenu_csrf_odrzuca_zapis():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
         klient.headers.pop("X-CSRF-Token")
 
         odpowiedz = klient.post("/app/zolnierze", data=DANE)
@@ -118,9 +118,93 @@ def test_formularz_bez_tokenu_csrf_odrzuca_zapis():
         assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
 
 
+@pytest.mark.parametrize(
+    ("konto", "widzi_formularz"),
+    [("ZOL-001", False), ("DEMO-KWATERMISTRZ", False), ("DEMO-EWIDENCJA", True)],
+)
+def test_ewidencja_pokazuje_tylko_zolnierzy_wlasnej_jednostki(konto, widzi_formularz):
+    with sesja() as s:
+        s.add(Jednostka(id_jednostki="JW-TEST-2", nazwa="Jednostka testowa", miejscowosc="Kielce"))
+        s.flush()
+        s.add(
+            Zolnierz(
+                id_zolnierza="ZOL-TEST-2",
+                stopien="kpr.",
+                imie_nazwisko="Adam Testowy",
+                id_jednostki="JW-TEST-2",
+            )
+        )
+
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, konto)
+
+        api = klient.get("/zolnierze")
+        assert api.status_code == 200
+        identyfikatory = {osoba["id_zolnierza"] for osoba in api.json()}
+        assert "ZOL-001" in identyfikatory
+        assert "ZOL-TEST-2" not in identyfikatory
+
+        strona = klient.get("/app/zolnierze")
+        assert strona.status_code == 200
+        assert "<td>ZOL-001</td>" in strona.text
+        assert "ZOL-TEST-2" not in strona.text
+        assert "JW-TEST-2" not in strona.text
+        assert ('action="/app/zolnierze"' in strona.text) == widzi_formularz
+
+
+@pytest.mark.parametrize("sciezka", ["/zolnierze", "/app/zolnierze"])
+def test_ewidencja_nie_moze_rejestrowac_w_obcej_jednostce(sciezka):
+    with sesja() as s:
+        s.add(Jednostka(id_jednostki="JW-TEST-2", nazwa="Jednostka testowa", miejscowosc="Kielce"))
+
+    dane = {**DANE, "id_jednostki": "JW-TEST-2"}
+
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        if sciezka == "/app/zolnierze":
+            token = klient.headers.pop("X-CSRF-Token")
+            odpowiedz = klient.post(sciezka, data={**dane, "csrf": token})
+        else:
+            odpowiedz = klient.post(sciezka, json=dane)
+
+        assert odpowiedz.status_code == 403
+        assert "Brak uprawnień do tej rejestracji." in odpowiedz.text
+
+    with sesja() as s:
+        assert s.get(Zolnierz, dane["id_zolnierza"]) is None
+
+
+@pytest.mark.parametrize("konto", ["ZOL-001", "DEMO-KWATERMISTRZ"])
+@pytest.mark.parametrize("sciezka", ["/zolnierze", "/app/zolnierze"])
+def test_rejestracja_zolnierza_wymaga_roli_ewidencji(konto, sciezka):
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, konto)
+        if sciezka == "/app/zolnierze":
+            token = klient.headers.pop("X-CSRF-Token")
+            odpowiedz = klient.post(sciezka, data={**DANE, "csrf": token})
+        else:
+            odpowiedz = klient.post(sciezka, json=DANE)
+
+        assert odpowiedz.status_code == 403
+        assert "Brak uprawnień do tej rejestracji." in odpowiedz.text
+
+    with sesja() as s:
+        assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
+
+
+def test_ewidencja_wymaga_logowania():
+    with TestClient(app, follow_redirects=False) as klient:
+        api = klient.get("/zolnierze")
+        assert api.status_code == 401
+
+        strona = klient.get("/app/zolnierze")
+        assert strona.status_code == 303
+        assert strona.headers["location"] == "/app/logowanie"
+
+
 def test_duplikat_identyfikatora():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         pierwszy = klient.post("/zolnierze", json=DANE)
         drugi = klient.post("/zolnierze", json=DANE)
@@ -140,7 +224,7 @@ def test_duplikat_identyfikatora():
 )
 def test_brak_wymaganego_pola(pole):
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = DANE.copy()
         dane.pop(pole)
@@ -150,9 +234,9 @@ def test_brak_wymaganego_pola(pole):
         assert odpowiedz.status_code == 422
 
 
-def test_nieistniejaca_jednostka():
+def test_rejestracja_poza_wlasna_jednostka_odrzuca_rowniez_nieistniejaca_jednostke():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -161,7 +245,7 @@ def test_nieistniejaca_jednostka():
 
         odpowiedz = klient.post("/zolnierze", json=dane)
 
-        assert odpowiedz.status_code == 422
+        assert odpowiedz.status_code == 403
 
     with sesja() as s:
         assert s.get(Zolnierz, "ZOL-8090") is None
@@ -169,7 +253,7 @@ def test_nieistniejaca_jednostka():
 
 def test_poprawne_powiazania_sluzbowe():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -195,7 +279,7 @@ def test_poprawne_powiazania_sluzbowe():
 )
 def test_nieprawidlowe_powiazania(pole, identyfikator):
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -250,7 +334,7 @@ def test_rejestracja_wymaga_csrf():
 )
 def test_walidacja_nieprawidlowych_wartosci(pole, wartosc):
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {**DANE, pole: wartosc}
 
@@ -261,7 +345,7 @@ def test_walidacja_nieprawidlowych_wartosci(pole, wartosc):
 
 def test_usuwanie_zbednych_spacji():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -280,7 +364,7 @@ def test_usuwanie_zbednych_spacji():
 
 def test_puste_pola_opcjonalne():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -305,7 +389,7 @@ def test_puste_pola_opcjonalne():
 
 def test_duplikat_po_usunieciu_spacji():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         pierwszy = klient.post("/zolnierze", json=DANE)
 
@@ -330,7 +414,7 @@ def test_duplikat_po_usunieciu_spacji():
 )
 def test_samodzielne_powiazanie_z_czytelnym_komunikatem(pole, oczekiwany_tekst):
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -355,7 +439,7 @@ def test_samodzielne_powiazanie_z_czytelnym_komunikatem(pole, oczekiwany_tekst):
 )
 def test_nieistniejace_powiazanie_z_czytelnym_komunikatem(pole, oczekiwany_tekst):
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,
@@ -373,7 +457,7 @@ def test_nieistniejace_powiazanie_z_czytelnym_komunikatem(pole, oczekiwany_tekst
 
 def test_normalizacja_identyfikatorow_powiazan_sluzbowych():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient)
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
 
         dane = {
             **DANE,

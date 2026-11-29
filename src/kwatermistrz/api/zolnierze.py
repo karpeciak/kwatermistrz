@@ -1,5 +1,7 @@
 """API rejestracji żołnierzy – S22IT1S0P2-8."""
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Jednostka, Zolnierz
 from .schemas import ZolnierzOut
-from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji
+from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
 router = APIRouter(
     prefix="/zolnierze",
@@ -50,7 +52,14 @@ class ZolnierzIn(BaseModel):
 def zarejestruj_zolnierza(
     dane: ZolnierzIn,
     s: Session = Depends(get_sesja),
+    *,
+    operator: Annotated[Zolnierz, Depends(uzytkownik_sesji)],
 ):
+    wymagaj_uprawnienia_do_rejestracji(
+        operator,
+        "ewidencja_osobowa",
+        id_jednostki=dane.id_jednostki,
+    )
     if s.get(Zolnierz, dane.id_zolnierza) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -5,6 +5,7 @@
 {% block tresc %}
 <h2>Ewidencja żołnierzy</h2>
 
+{% if uzytkownik.rola == "ewidencja_osobowa" %}
 <article>
   <h3>Zarejestruj żołnierza</h3>
   {% if blad %}
@@ -63,6 +64,7 @@
     <button type="submit">Zarejestruj żołnierza</button>
   </form>
 </article>
+{% endif %}
 
 {% if zolnierze %}
 <div class="overflow-auto">
