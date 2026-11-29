@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..audit import Decyzja
 from ..config import settings
 from ..db import sesja, teraz
+from ..limity_finansowe import budzet_i_wykorzystanie
 from ..messaging import Komunikat, Typ
 from ..models import Delegacja, Status, Zolnierz
 from ..przynaleznosc import jednostka_delegacji
@@ -68,6 +69,24 @@ class AgentZatwierdzen(Agent):
                 )
             )
             return
+        if k.dane["decyzja"] == "Zgoda":
+            jednostka = jednostka_delegacji(s, d)
+            koszt = Decimal(k.dane["koszt"]) if k.dane.get("koszt") else (d.szacowany_koszt or Decimal("0"))
+            if jednostka is not None:
+                przyznany, wykorzystany = budzet_i_wykorzystanie(s, jednostka, d.data_wyjazdu)
+                dostepne = przyznany - wykorzystany
+                if koszt > dostepne:
+                    opis = f"Koszt {koszt:.2f} zł przekracza dostępny limit/budżet {dostepne:.2f} zł"
+                    ktx.ostrzezenie(opis)
+                    ktx.decyzja(
+                        Decyzja(
+                            typ=TYP_KONTROLI_BUDZETU,
+                            wybrany_wariant="Wstrzymano – do decyzji komórki finansowej",
+                            uzasadnienie=opis,
+                            decyzja_finansowa=True,
+                        )
+                    )
+                    return
         d.decyzja = k.dane["decyzja"]
         d.data_decyzji = teraz()
         d.uzasadnienie_decyzji = k.dane.get("uzasadnienie")
