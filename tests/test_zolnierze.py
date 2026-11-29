@@ -1,5 +1,7 @@
 """Testy rejestracji żołnierzy – S22IT1S0P2-8."""
 
+from datetime import datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from pomoc_sesji import zaloguj_z_csrf
@@ -7,6 +9,7 @@ from pomoc_sesji import zaloguj_z_csrf
 from kwatermistrz.api.main import app
 from kwatermistrz.db import sesja
 from kwatermistrz.models import Jednostka, Zolnierz
+from kwatermistrz.przynaleznosc import historia_przynaleznosci, jednostka_na_dzien, zmien_jednostke
 
 DANE = {
     "id_zolnierza": "ZOL-8090",
@@ -14,6 +17,47 @@ DANE = {
     "imie_nazwisko": "Jan Testowy",
     "id_jednostki": "JW-1001",
 }
+
+
+def test_rejestracja_zachowuje_historie_po_pierwszym_przeniesieniu(monkeypatch):
+    moment_rejestracji = datetime(2025, 1, 10, 12)
+    dzien_rejestracji = moment_rejestracji.date()
+    dzien_przeniesienia = dzien_rejestracji + timedelta(days=2)
+    dzien_przed_przeniesieniem = dzien_przeniesienia - timedelta(days=1)
+    monkeypatch.setattr("kwatermistrz.api.zolnierze.teraz", lambda: moment_rejestracji)
+
+    dane = {**DANE, "id_przelozonego": "ZOL-001"}
+    id_zolnierza = dane["id_zolnierza"]
+    nowa_jednostka = "JW-TEST-HIST"
+
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        odpowiedz = klient.post("/zolnierze", json=dane)
+        assert odpowiedz.status_code == 201, odpowiedz.text
+
+    with sesja() as s:
+        wpisy = historia_przynaleznosci(s, id_zolnierza)
+        assert len(wpisy) == 1
+        pierwszy = wpisy[0]
+        assert pierwszy.id_jednostki == dane["id_jednostki"]
+        assert pierwszy.data_od == dzien_rejestracji
+        assert pierwszy.data_do is None
+        assert pierwszy.id_operatora == "DEMO-EWIDENCJA"
+        assert pierwszy.zrodlo == "ewidencja"
+
+        s.add(Jednostka(id_jednostki=nowa_jednostka, nazwa="Jednostka testowa", miejscowosc="Kraków"))
+        s.flush()
+        przelozony = s.get(Zolnierz, "ZOL-001")
+        assert przelozony is not None
+        zmien_jednostke(s, id_zolnierza, nowa_jednostka, dzien_przeniesienia, operator=przelozony)
+
+    with sesja() as s:
+        przed = jednostka_na_dzien(s, id_zolnierza, dzien_przed_przeniesieniem)
+        po = jednostka_na_dzien(s, id_zolnierza, dzien_przeniesienia)
+        assert przed is not None
+        assert przed.id_jednostki == dane["id_jednostki"]
+        assert po is not None
+        assert po.id_jednostki == nowa_jednostka
 
 
 def test_poprawna_rejestracja_zolnierza():

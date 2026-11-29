@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..models import Jednostka, Zolnierz
+from ..db import teraz
+from ..models import Jednostka, PrzynaleznoscJednostki, Zolnierz
 from .schemas import ZolnierzOut
 from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
@@ -95,6 +96,16 @@ def zarejestruj_zolnierza(
     s.add(zolnierz)
 
     try:
+        s.flush()
+        s.add(
+            PrzynaleznoscJednostki(
+                id_zolnierza=zolnierz.id_zolnierza,
+                id_jednostki=zolnierz.id_jednostki,
+                data_od=teraz().date(),
+                id_operatora=operator.id_zolnierza,
+                zrodlo="ewidencja",
+            )
+        )
         s.flush()
     except IntegrityError as exc:
         s.rollback()
