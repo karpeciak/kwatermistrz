@@ -102,6 +102,18 @@ class Jednostka(Base):
     id_dyzurnego: Mapped[str | None] = mapped_column(String(20))
 
 
+class LimitFinansowy(Base):
+    """Limit wydatków na wyjazdy służbowe jednostki w określonym okresie (S22IT1S0P2-116)."""
+
+    __tablename__ = "limit_finansowy"
+
+    id_limitu: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id_jednostki: Mapped[str] = mapped_column(ForeignKey("jednostka.id_jednostki"), index=True)
+    kwota: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    obowiazuje_od: Mapped[date] = mapped_column(Date)
+    obowiazuje_do: Mapped[date] = mapped_column(Date)
+
+
 class Zolnierz(Base):
     __tablename__ = "zolnierz"
 
