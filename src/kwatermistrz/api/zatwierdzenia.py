@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..agents.zatwierdzenia import TYP_KONTROLI_BUDZETU
+from ..limity_finansowe import budzet_na_dzien
 from ..messaging import Broker, Komunikat, Typ
 from ..models import Delegacja, Jednostka, LogDecyzji, LogOperacji, Status, Zolnierz
 from ..stawki import szacuj_koszt
@@ -75,14 +76,16 @@ def koszt_delegacji(d: Delegacja) -> Decimal | None:
     return szacuj_koszt(d.data_wyjazdu, d.data_powrotu, d.potrzeba_zakwaterowania)
 
 
-def budzet_jednostki(s: Session, przelozony: Zolnierz, id_jednostki: str | None = None) -> Budzet | None:
+def budzet_jednostki(
+    s: Session, przelozony: Zolnierz, id_jednostki: str | None = None, data_wyjazdu=None
+) -> Budzet | None:
     """Budżet delegacji jednostki przełożonego: przyznany, wykorzystany, pozostały."""
     j = s.get(Jednostka, id_jednostki or przelozony.id_jednostki)
     if j is None:
         return None
     # wykorzystany = zaangażowany w zatwierdzone delegacje + wydatkowany z rozliczeń (S22IT1S0P2-66)
     wykorzystany = (j.budzet_wykorzystany or Decimal("0")) + (j.budzet_wydatkowany or Decimal("0"))
-    return Budzet(przyznany=j.budzet_delegacji or Decimal("0"), wykorzystany=wykorzystany)
+    return Budzet(przyznany=budzet_na_dzien(s, j, data_wyjazdu), wykorzystany=wykorzystany)
 
 
 def oczekujace_na_decyzje(s: Session, id_przelozonego: str) -> list[Delegacja]:
@@ -156,7 +159,9 @@ async def decyzja_zbiorcza(
             id_jednostki = d.id_jednostki or przelozony.id_jednostki
             koszty_jednostek[id_jednostki] = koszty_jednostek.get(id_jednostki, Decimal("0")) + koszty[d.id_delegacji]
         for id_jednostki, koszt in koszty_jednostek.items():
-            budzet = budzet_jednostki(s, przelozony, id_jednostki)
+            daty = [d.data_wyjazdu for d in wybrane if (d.id_jednostki or przelozony.id_jednostki) == id_jednostki]
+            budzety = [budzet_jednostki(s, przelozony, id_jednostki, data) for data in daty]
+            budzet = min(budzety, key=lambda b: b.pozostaly) if budzety else None
             if budzet is not None and koszt > budzet.pozostaly:
                 przekroczenia[id_jednostki] = (
                     f"Łączny koszt zatwierdzanych wniosków jednostki {id_jednostki} ({zl(koszt)}) przekracza "
