@@ -5,8 +5,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from ..api.limity import LimitIn, limity_jednostki, zarejestruj_limit
-from ..api.zaleznosci import chron_formularze, get_sesja, sprawdz_csrf, wymagaj_uprawnienia_do_rejestracji
+from ..api.limity import LimitIn, limity_jednostki, wymagaj_dostepu_do_limitow, zarejestruj_limit
+from ..api.zaleznosci import chron_formularze, get_sesja, sprawdz_csrf
 from ..models import Jednostka, Zolnierz
 from .strony import biezacy_uzytkownik, strona
 
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/app", include_in_schema=False, dependencies=[Depends
 
 
 def widok(request: Request, s: Session, operator: Zolnierz, id_jednostki: str, **kontekst):
-    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
+    wymagaj_dostepu_do_limitow(operator, id_jednostki)
     jednostka = s.get(Jednostka, id_jednostki)
     if jednostka is None:
         raise HTTPException(404, "Nie znaleziono jednostki")
@@ -52,7 +52,7 @@ def formularz_limitu(
     operator: Zolnierz = Depends(biezacy_uzytkownik),
 ):
     sprawdz_csrf(request, csrf)
-    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
+    wymagaj_dostepu_do_limitow(operator, id_jednostki)
     wpisane = {"kwota": kwota, "obowiazuje_od": obowiazuje_od, "obowiazuje_do": obowiazuje_do}
     try:
         dane = LimitIn.model_validate(wpisane)
