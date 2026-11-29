@@ -16,14 +16,13 @@ Obsługę wywołuje Agent Monitorujący (AG-08):
      incydent w rejestrze zleceń i w logu operacji, sprawa u osoby odpowiedzialnej za organizację delegacji.
 """
 
-from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
-from ..db import teraz
+from ..db import godzina_lokalna, teraz
 from ..messaging import Komunikat, Typ
 from ..models import Delegacja, LogOperacji, Przejazd, Status, StatusZlecenia, ZlecenieAgenta, Zolnierz
 from .base import BladProcesu, Kontekst, pobierz_delegacje
@@ -35,7 +34,6 @@ OPERACJA_TRANSPORTU = "Przygotowanie wariantów podróży"  # odpowiedź Agenta 
 KONTROLA_ZLECEN = "kontrola.zlecenia"  # wewnętrzny typ zadania cyklicznego Agenta Monitorującego
 TYP_DECYZJI = "Opóźnienie realizacji zlecenia"
 W_TOKU = (StatusZlecenia.OPOZNIONE, StatusZlecenia.OCZEKIWANIE)
-STREFA = ZoneInfo("Europe/Warsaw")
 
 
 # ---------------------------------------------------------------- zapytania wspólne dla agenta, API i ekranu
@@ -103,7 +101,7 @@ def osoba_odpowiedzialna(s: Session, d: Delegacja) -> str | None:
 
 def _godzina(chwila: datetime) -> str:
     """Czas w strefie użytkowników (jak na ekranach) – w bazie przechowujemy UTC."""
-    return chwila.replace(tzinfo=UTC).astimezone(STREFA).strftime("%d.%m.%Y %H:%M")
+    return godzina_lokalna(chwila)
 
 
 def _wycofaj(s: Session, d: Delegacja, z: ZlecenieAgenta, ktx: Kontekst, incydent: str) -> None:

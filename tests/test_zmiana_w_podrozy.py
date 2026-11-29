@@ -7,7 +7,7 @@ przełożonego. Alternatywnie (3a–4a): brak odpowiedzi w wyznaczonym czasie �
 """
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
@@ -24,6 +24,7 @@ from kwatermistrz.models import (
     Delegacja,
     Jednostka,
     ObiektZakwaterowania,
+    Polaczenie,
     PolecenieWyjazdu,
     Przejazd,
     Status,
@@ -235,6 +236,37 @@ def test_opoznienie_proponuje_tylko_kurs_ktory_dojedzie_wczesniej(broker):
     assert przejazd(zmiana.id_przejazdu_zastepczego).id_polaczenia in {"POL-02-P", "POL-04-P", "POL-05-P"}
 
 
+def test_zamiennik_tego_samego_dnia_nie_odjechal_w_czasie_polskim(broker, monkeypatch):
+    ids = utworz()
+    with sesja() as s:
+        for id_, odjazd, koszt in (("T34-ODJECHAL", time(9, 45), "5.00"), ("T34-POZNIEJ", time(11, 0), "10.00")):
+            s.add(
+                Polaczenie(
+                    id_polaczenia=id_,
+                    skad="Toruń",
+                    dokad="Warszawa",
+                    srodek_transportu="kolej",
+                    przewoznik="Przewoźnik testowy",
+                    godzina_odjazdu=odjazd,
+                    godzina_przyjazdu=time(odjazd.hour + 3, odjazd.minute),
+                    czas_min=180,
+                    liczba_przesiadek=0,
+                    koszt=Decimal(koszt),
+                    punktualnosc=0.9,
+                    ocena_bezpieczenstwa=5,
+                )
+            )
+    # 10:00 czasu polskiego w dniu powrotu (w UTC 9:00 – stary błąd przepuszczał kurs z 9:45)
+    monkeypatch.setattr(
+        "kwatermistrz.agents.zmiana_w_podrozy.teraz_lokalnie", lambda: datetime.combine(POWROT, time(10, 0))
+    )
+
+    zglos(broker, "transport", ids["powrot"])
+
+    (zmiana,) = zmiany()
+    assert przejazd(zmiana.id_przejazdu_zastepczego).id_polaczenia == "T34-POZNIEJ"
+
+
 def test_opoznienie_bez_potrzeby_zamiennika_nie_zmienia_planu(broker):
     ids = utworz()
 
@@ -311,8 +343,21 @@ def test_akceptacja_noclegu_przenosi_miejsca_i_uzupelnia_polecenie(broker):
         assert s.get(ObiektZakwaterowania, "OBJ-02").liczba_wolnych_miejsc == miejsca["OBJ-02"] - 1
         assert s.get(ObiektZakwaterowania, "OBJ-03").liczba_wolnych_miejsc == miejsca["OBJ-03"] + 1
         assert s.get(Jednostka, "JW-1001").budzet_wykorzystany == Decimal("400.00")  # 180 zł zamiast 3 × 260 zł
-    assert nocleg(ids["nocleg"]).status == StatusRezerwacji.ANULOWANA
+    stary = nocleg(ids["nocleg"])  # noc spędzona już w Hotelu Kopernik zostaje w planie
+    assert stary.status == StatusRezerwacji.WYBRANA and stary.data_do == DZIS
+    assert stary.koszt_calkowity == Decimal("260.00")
     assert polecenie()["zakwaterowanie"]["obiekt"] == "Hotel garnizonowy Chełmno"
+
+
+def test_zmiana_noclegu_na_caly_pobyt_anuluje_stara_rezerwacje(broker):
+    ids = utworz()
+    zglos(broker, "zakwaterowanie", ids["nocleg"], rodzaj="brak dostępności", data=WYJAZD.isoformat())
+
+    odpowiedz(broker)
+
+    assert nocleg(ids["nocleg"]).status == StatusRezerwacji.ANULOWANA
+    with sesja() as s:
+        assert s.get(Jednostka, "JW-1001").budzet_wykorzystany == Decimal("200.00")  # 4 × 60 zł zamiast 4 × 260 zł
 
 
 def test_odpowiada_tylko_delegowany(klient, broker):
@@ -344,6 +389,29 @@ def test_brak_odpowiedzi_w_terminie_przekazuje_sprawe_osobie_dyzurnej(broker):
     assert przejazd(zmiana.id_przejazdu_zastepczego).status == StatusRezerwacji.ANULOWANA
     assert any("Brak odpowiedzi" in t for t in broker.powiadomienia(DYZURNY))
     assert any("przekazano osobie dyżurnej" in t for t in broker.powiadomienia(DELEGOWANY))
+
+
+def test_opoznienie_po_odrzuceniu_zamiennika_zostawia_pierwotny_przejazd(broker):
+    ids = utworz()
+    zglos(broker, "transport", ids["powrot"], rodzaj="opóźnienie", opoznienie_min=20)
+
+    odpowiedz(broker, akceptacja=False)
+
+    assert zmiany()[0].status == StatusZmianyUslugi.U_DYZURNEGO
+    assert przejazd(ids["powrot"]).status == StatusRezerwacji.WYBRANA  # pociąg nadal jedzie
+
+
+def test_opoznienie_bez_odpowiedzi_zostawia_pierwotny_przejazd(broker):
+    ids = utworz()
+    zglos(broker, "transport", ids["powrot"], rodzaj="opóźnienie", opoznienie_min=20)
+    with sesja() as s:
+        s.get(ZmianaUslugi, zmiany()[0].id_zmiany).termin_odpowiedzi = teraz() - timedelta(minutes=1)
+
+    cykl(broker)
+
+    assert zmiany()[0].status == StatusZmianyUslugi.U_DYZURNEGO
+    assert przejazd(ids["powrot"]).status == StatusRezerwacji.WYBRANA
+    assert przejazd(zmiany()[0].id_przejazdu_zastepczego).status == StatusRezerwacji.ANULOWANA
 
 
 def test_odrzucenie_przekazuje_sprawe_osobie_dyzurnej(broker):

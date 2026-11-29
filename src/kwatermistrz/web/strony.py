@@ -15,7 +15,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -60,7 +59,7 @@ from ..api.zatwierdzenia import (
     wstrzymane_z_powodu_budzetu,
 )
 from ..config import settings
-from ..db import teraz
+from ..db import godzina_lokalna, teraz
 from ..messaging import Broker, Komunikat
 from ..miejscowosci import BladMiejscowosci, ZrodloNiedostepne, szukaj_miejscowosci
 from ..models import (
@@ -95,7 +94,6 @@ from ..sesje import CIASTECZKO, CZAS_SESJI, odczytaj_sesje, token_csrf, utworz_s
 from ..walidacja import parsuj_date, waliduj_wniosek
 
 KATALOG = Path(__file__).parent
-STREFA = ZoneInfo("Europe/Warsaw")
 
 # Sam status nie potwierdza pracy agenta. Krótkie odpytywanie służy oczekiwaniu na odpowiedź.
 ETAPY_W_TOKU = {Status.ZLOZONY, Status.ZATWIERDZONY}
@@ -143,7 +141,7 @@ router = APIRouter(prefix="/app", include_in_schema=False, dependencies=[Depends
 def czas_lokalny(wartosc: datetime | None) -> str:
     if wartosc is None:
         return "–"
-    return wartosc.replace(tzinfo=ZoneInfo("UTC")).astimezone(STREFA).strftime("%d.%m.%Y %H:%M")
+    return godzina_lokalna(wartosc)
 
 
 def ile_czasu(od: datetime | None) -> str:

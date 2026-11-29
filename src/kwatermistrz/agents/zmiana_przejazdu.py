@@ -92,7 +92,7 @@ def koszt_zmiany(s: Session, d: Delegacja, odwolany: Przejazd, polaczenie: Polac
     return roznica
 
 
-def _poprawne(p: Polaczenie) -> bool:
+def poprawne_polaczenie(p: Polaczenie) -> bool:
     return (
         p.czas_min > 0
         and p.koszt >= 0
@@ -102,7 +102,7 @@ def _poprawne(p: Polaczenie) -> bool:
     )
 
 
-def _trasa(s: Session, d: Delegacja, odwolany: Przejazd) -> tuple[str, str]:
+def trasa_przejazdu(s: Session, d: Delegacja, odwolany: Przejazd) -> tuple[str, str]:
     stare = s.get(Polaczenie, odwolany.id_polaczenia) if odwolany.id_polaczenia else None
     if stare is not None:
         return stare.skad, stare.dokad
@@ -121,7 +121,7 @@ def _najwczesniejszy_powrot(s: Session, d: Delegacja) -> datetime | None:
 
 def znajdz_alternatywy(s: Session, d: Delegacja, odwolany: Przejazd) -> list[tuple[Polaczenie, date]]:
     """Przejazdy zastępcze na tej samej trasie, terminowe i mieszczące się w budżecie – od najlepszego."""
-    skad, dokad = _trasa(s, d, odwolany)
+    skad, dokad = trasa_przejazdu(s, d, odwolany)
     deadline = termin(s, d) if odwolany.kierunek == "Tam" else None
     powrot_od = _najwczesniejszy_powrot(s, d) if odwolany.kierunek == "Powrót" else None
     polaczenia = [
@@ -131,7 +131,7 @@ def znajdz_alternatywy(s: Session, d: Delegacja, odwolany: Przejazd) -> list[tup
         and not p.id_polaczenia.startswith("M-")  # oferty ręczne należą do innych delegacji
         and nazwa_miejscowosci(p.skad) == nazwa_miejscowosci(skad)
         and nazwa_miejscowosci(p.dokad) == nazwa_miejscowosci(dokad)
-        and _poprawne(p)
+        and poprawne_polaczenie(p)
     ]
 
     def kandydaci(data: date) -> list[tuple[Polaczenie, date]]:

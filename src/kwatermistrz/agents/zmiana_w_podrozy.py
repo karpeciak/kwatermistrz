@@ -24,13 +24,12 @@ Obsługę wywołuje Agent Monitorujący (AG-08):
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
-from ..db import teraz
+from ..db import godzina_lokalna, teraz, teraz_lokalnie
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -51,7 +50,7 @@ from ..przynaleznosc import jednostka_delegacji
 from ..stawki import LIMIT_NOCLEGOWY
 from .base import BladProcesu, Kontekst, pobierz_delegacje
 from .zakwaterowanie import kolejnosc, maks_czas_dojazdu, terminowy_dojazd
-from .zmiana_przejazdu import _poprawne, _trasa, dostepny_budzet
+from .zmiana_przejazdu import dostepny_budzet, poprawne_polaczenie, trasa_przejazdu
 
 USLUGI = ("transport", "zakwaterowanie")
 RODZAJE_ZDARZEN = ("odwołanie", "opóźnienie", "zmiana terminu", "brak dostępności")
@@ -156,11 +155,6 @@ def opis_uslugi(s: Session, z: ZmianaUslugi, zastepcza: bool = False) -> str:
     return _opis_noclegu(n, s.get(ObiektZakwaterowania, n.id_obiektu))
 
 
-def _godzina(chwila: datetime) -> str:
-    """Czas w strefie użytkowników – w bazie przechowujemy UTC."""
-    return chwila.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Warsaw")).strftime("%d.%m.%Y %H:%M")
-
-
 # ---------------------------------------------------------------- dobór rozwiązania zastępczego (podzadanie 148)
 
 
@@ -171,9 +165,9 @@ def zastepczy_przejazd(
 
     Przy opóźnieniu zamiennik musi dojechać wcześniej niż opóźniony kurs – inaczej zmiana nic nie daje.
     """
-    skad, dokad = _trasa(s, d, r)
+    skad, dokad = trasa_przejazdu(s, d, r)
     stary = s.get(Polaczenie, r.id_polaczenia) if r.id_polaczenia else None
-    najwczesniej = teraz() + ZAPAS_NA_DOJSCIE
+    najwczesniej = teraz_lokalnie() + ZAPAS_NA_DOJSCIE  # rozkład jazdy podaje czas polski, nie UTC
     deadline = termin(s, d) if r.kierunek == "Tam" else None
     granica_przyjazdu = (
         przyjazd(stary, r.data_przejazdu) + timedelta(minutes=opoznienie_min) if stary and opoznienie_min else None
@@ -181,7 +175,7 @@ def zastepczy_przejazd(
     budzet = dostepny_budzet(s, d)
     oferty = []
     for p in s.scalars(select(Polaczenie)):
-        if p.id_polaczenia == r.id_polaczenia or p.id_polaczenia.startswith("M-") or not _poprawne(p):
+        if p.id_polaczenia == r.id_polaczenia or p.id_polaczenia.startswith("M-") or not poprawne_polaczenie(p):
             continue
         if nazwa_miejscowosci(p.skad) != nazwa_miejscowosci(skad) or nazwa_miejscowosci(p.dokad) != nazwa_miejscowosci(
             dokad
@@ -246,6 +240,11 @@ def _przekaz_dyzurnemu(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst,
     )
     if zastepcza is not None and zastepcza.status == StatusRezerwacji.ZASTEPCZA:
         zastepcza.status = StatusRezerwacji.ANULOWANA
+    if z.rodzaj_zdarzenia == "opóźnienie":
+        # Opóźniona usługa nadal jest realizowana – bez akceptacji zamiennika zostaje w planie delegacji
+        pierwotna = s.get(Przejazd, z.id_przejazdu) if z.id_przejazdu else s.get(Zakwaterowanie, z.id_zakwaterowania)
+        if pierwotna is not None and pierwotna.status == StatusRezerwacji.ZAKLOCONA:
+            pierwotna.status = StatusRezerwacji.WYBRANA
     usluga = opis_uslugi(s, z)
     if z.id_dyzurnego:
         ktx.wyslij(
@@ -298,7 +297,7 @@ def przygotuj_rozwiazanie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         return
 
     chwila = teraz()
-    data_zdarzenia = date.fromisoformat(k.dane["data"]) if k.dane.get("data") else chwila.date()
+    data_zdarzenia = date.fromisoformat(k.dane["data"]) if k.dane.get("data") else teraz_lokalnie().date()
     opis = str(k.dane.get("opis") or "").strip() or None
     opoznienie = int(k.dane.get("opoznienie_min") or 0) or None
     zmiana = ZmianaUslugi(
@@ -410,7 +409,7 @@ def przygotuj_rozwiazanie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
             "do": d.id_zolnierza,
             "tresc": f"Delegacja {d.id_delegacji}: {zdarzenie}. Rozwiązanie zastępcze: {rozwiazanie}, koszt "
             f"{_kwota(zmiana.koszt_zastepczy)}, zgodność z limitem: {limit}. Odpowiedz do "
-            f"{_godzina(zmiana.termin_odpowiedzi)} – po tym czasie sprawę przejmie osoba dyżurna jednostki.",
+            f"{godzina_lokalna(zmiana.termin_odpowiedzi)} – po tym czasie sprawę przejmie osoba dyżurna jednostki.",
         },
     )
 
@@ -470,7 +469,16 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
             stary_obiekt.liczba_wolnych_miejsc += 1
 
     # Podzadanie 150: aktualizacja planu delegacji
-    stara.status = StatusRezerwacji.ANULOWANA
+    if z.usluga == "zakwaterowanie" and nowa.data_od > stara.data_od:
+        # Zmiana w trakcie pobytu: noce już spędzone w pierwszym obiekcie zostają w planie i w rozliczeniu
+        stara.data_do = nowa.data_od
+        stara.koszt_calkowity = stara.cena_za_dobe * (stara.data_do - stara.data_od).days
+        stara.status = StatusRezerwacji.WYBRANA
+        stara.uzasadnienie = (
+            f"{stara.uzasadnienie or ''}\nPobyt skrócony do {stara.data_do:%d.%m.%Y} – zmiana w podróży".strip()
+        )
+    else:
+        stara.status = StatusRezerwacji.ANULOWANA
     nowa.status = StatusRezerwacji.WYBRANA
     z.status = StatusZmianyUslugi.ZAAKCEPTOWANA
     zmiany = [f"nowa usługa: {rozwiazanie}"]
@@ -552,7 +560,7 @@ def przekaz_po_terminie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
             Decyzja(
                 typ=TYP_ODPOWIEDZI,
                 wybrany_wariant="Brak odpowiedzi",
-                uzasadnienie=f"Termin {_godzina(z.termin_odpowiedzi)} minął bez odpowiedzi delegowanego",
+                uzasadnienie=f"Termin {godzina_lokalna(z.termin_odpowiedzi)} minął bez odpowiedzi delegowanego",
             )
         )
         _przekaz_dyzurnemu(s, d, z, ktx, "Brak odpowiedzi na rozwiązanie zastępcze w wyznaczonym czasie")
