@@ -1,0 +1,49 @@
+{% extends "baza.html" %}
+{% block tytul %}Przedsięwzięcia{% endblock %}
+{% block tresc %}
+<h1>Przedsięwzięcia służbowe</h1>
+{% if dodano %}<p class="komunikat" role="status">Przedsięwzięcie zostało zarejestrowane.</p>{% endif %}
+{% if blad %}<p class="bledy" role="alert">{{ blad }}</p>{% endif %}
+{% if uzytkownik.rola == "kwatermistrz" %}
+<article>
+{% if podglad %}
+  <h2>Sprawdź dane przed zapisaniem</h2>
+  <dl>
+    <dt>Nazwa</dt><dd>{{ podglad.nazwa }}</dd>
+    <dt>Miejscowość</dt><dd>{{ podglad.miejscowosc }}</dd>
+    <dt>Termin</dt><dd>{{ podglad.data_rozpoczecia }} – {{ podglad.data_zakonczenia }}</dd>
+    <dt>Początek zajęć</dt><dd>{{ podglad.godzina_rozpoczecia or 'Nie podano' }}</dd>
+  </dl>
+  <form method="post" action="/app/przedsiewziecia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="nazwa" value="{{ podglad.nazwa }}">
+    <input type="hidden" name="miejscowosc" value="{{ podglad.miejscowosc }}">
+    <input type="hidden" name="data_rozpoczecia" value="{{ podglad.data_rozpoczecia }}">
+    <input type="hidden" name="data_zakonczenia" value="{{ podglad.data_zakonczenia }}">
+    <input type="hidden" name="godzina_rozpoczecia" value="{{ podglad.godzina_rozpoczecia or '' }}">
+    <button type="submit">Potwierdź rejestrację</button>
+  </form>
+  <p><a href="/app/przedsiewziecia">Wróć do formularza</a></p>
+{% else %}
+  <h2>Zarejestruj przedsięwzięcie</h2>
+  <form method="post" action="/app/przedsiewziecia/podsumowanie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Nazwa *<input name="nazwa" required maxlength="200" value="{{ (wpisane or {}).get('nazwa', '') }}"></label>
+    <label>Miejscowość *<input name="miejscowosc" required maxlength="100" value="{{ (wpisane or {}).get('miejscowosc', '') }}"></label>
+    <div class="grid">
+      <label>Data rozpoczęcia *<input name="data_rozpoczecia" type="date" required value="{{ (wpisane or {}).get('data_rozpoczecia', '') }}"></label>
+      <label>Data zakończenia *<input name="data_zakonczenia" type="date" required value="{{ (wpisane or {}).get('data_zakonczenia', '') }}"></label>
+    </div>
+    <label>Godzina rozpoczęcia zajęć (opcjonalna)<input name="godzina_rozpoczecia" type="time" value="{{ (wpisane or {}).get('godzina_rozpoczecia') or '' }}"></label>
+    <button type="submit">Sprawdź podsumowanie</button>
+  </form>
+{% endif %}
+</article>
+{% endif %}
+<h2>Harmonogram przedsięwzięć</h2>
+<table><thead><tr><th>Nazwa</th><th>Miejsce</th><th>Od</th><th>Do</th><th>Godzina</th></tr></thead><tbody>
+{% for p in przedsiewziecia %}
+<tr><td>{{ p.nazwa }}</td><td>{{ p.miejscowosc }}</td><td>{{ p.data_rozpoczecia }}</td><td>{{ p.data_zakonczenia }}</td><td>{{ p.godzina_rozpoczecia or '—' }}</td></tr>
+{% else %}<tr><td colspan="5">Nie zarejestrowano przedsięwzięć.</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}
