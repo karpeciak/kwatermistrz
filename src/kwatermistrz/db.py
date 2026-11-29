@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -28,6 +29,19 @@ if engine.dialect.name == "sqlite":
 def teraz() -> datetime:
     """Bieżący czas UTC bez strefy (tak przechowujemy znaczniki czasu w bazie)."""
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+STREFA = ZoneInfo("Europe/Warsaw")  # strefa użytkowników i godzin w rozkładach jazdy
+
+
+def teraz_lokalnie() -> datetime:
+    """Bieżący czas polski bez strefy – do porównań z godzinami z rozkładów jazdy (`Polaczenie`)."""
+    return datetime.now(STREFA).replace(tzinfo=None)
+
+
+def godzina_lokalna(chwila: datetime) -> str:
+    """Znacznik czasu z bazy (UTC bez strefy) w zapisie dla użytkownika, np. „28.11.2026 14:05” czasu polskiego."""
+    return chwila.replace(tzinfo=UTC).astimezone(STREFA).strftime("%d.%m.%Y %H:%M")
 
 
 @contextmanager
