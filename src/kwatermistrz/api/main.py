@@ -22,8 +22,10 @@ from ..db import migruj, sesja
 from ..messaging import Broker
 from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
+from ..web import jednostki as web_jednostki
 from ..web import strony, wyjazd
 from . import (
+    jednostki,
     organizacja,
     przynaleznosc,
     rozliczenia,
@@ -61,6 +63,7 @@ for modul in (
     organizacja,
     rozliczenia,
     slowniki,
+    jednostki,
     przynaleznosc,
     zolnierze,
 ):
@@ -70,6 +73,7 @@ for modul in (
 # Interfejs użytkownika (strony pod /app) – src/kwatermistrz/web/
 app.include_router(strony.router)
 app.include_router(wyjazd.router)  # S22IT1S0P2-45, -99
+app.include_router(web_jednostki.router)
 app.mount("/statyczne", StaticFiles(directory=strony.KATALOG / "statyczne"), name="statyczne")
 
 
