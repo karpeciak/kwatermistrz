@@ -9,7 +9,7 @@ from sqlalchemy import inspect
 
 from kwatermistrz.api.main import app
 from kwatermistrz.db import engine, sesja
-from kwatermistrz.models import LimitFinansowy
+from kwatermistrz.models import Jednostka, LimitFinansowy, Zolnierz
 
 
 def test_limit_finansowy_przechowuje_jednostke_kwote_i_okres():
@@ -70,7 +70,7 @@ def test_limit_api_uprawnienia_csrf_i_bledy():
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         assert klient.post(url, json=poprawny, headers={"X-CSRF-Token": "bledny"}).status_code == 403
-        assert klient.get("/jednostki/NIE-MA/limity").status_code == 404
+        assert klient.get("/jednostki/NIE-MA/limity").status_code == 403
         assert klient.post(url, json={**poprawny, "kwota": "0"}).status_code == 422
         assert klient.post(url, json={**poprawny, "kwota": "1.001"}).status_code == 422
         assert klient.post(url, json={**poprawny, "obowiazuje_od": "2027-01-03"}).status_code == 422
@@ -93,3 +93,45 @@ def test_formularz_limitow_od_wyswietlenia_do_zapisu():
         kolizja = klient.post(url, data=dane)
         assert kolizja.status_code == 409
         assert "obowiązuje już" in kolizja.text
+
+
+def test_kwatermistrz_nie_moze_czytac_ani_zmieniac_limitow_innej_jednostki():
+    with sesja() as s:
+        s.add(
+            Jednostka(
+                id_jednostki="JW-2002",
+                nazwa="Druga jednostka",
+                miejscowosc="Poznań",
+                budzet_delegacji=Decimal("10000"),
+            )
+        )
+        s.add(
+            Zolnierz(
+                id_zolnierza="KW-2002",
+                stopien="kpr.",
+                imie_nazwisko="Kwatermistrz drugiej jednostki",
+                id_jednostki="JW-2002",
+                rola="kwatermistrz",
+            )
+        )
+    dane = {"kwota": "1000", "obowiazuje_od": "2027-01-01", "obowiazuje_do": "2027-01-31"}
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        assert klient.get("/jednostki/JW-2002/limity").status_code == 403
+        assert klient.post("/jednostki/JW-2002/limity", json=dane).status_code == 403
+        assert klient.get("/app/jednostki/JW-2002/limity").status_code == 403
+        assert (
+            klient.post(
+                "/app/jednostki/JW-2002/limity",
+                data={**dane, "csrf": klient.headers["X-CSRF-Token"]},
+            ).status_code
+            == 403
+        )
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "KW-2002")
+        assert klient.get("/jednostki/JW-2002/limity").status_code == 200
+        assert klient.get("/app/jednostki/JW-2002/limity").status_code == 200
+        assert klient.post("/jednostki/JW-2002/limity", json=dane).status_code == 201
+        assert klient.get("/jednostki/JW-1001/limity").status_code == 403
+    with sesja() as s:
+        assert len(s.query(LimitFinansowy).all()) == 1
