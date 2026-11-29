@@ -11,17 +11,14 @@ from kwatermistrz.seed import zaladuj_dane_poczatkowe
 
 
 def test_rejestracja_jednostki():
-    with TestClient(app) as klient:
-        klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-001"},
-            follow_redirects=False,
-        )
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
 
         dane = {
             "id_jednostki": "JW-2002",
             "nazwa": "Jednostka Testowa",
             "miejscowosc": "Kraków",
+            "budzet_delegacji": "1000.00",
         }
 
         wynik = klient.post("/jednostki", json=dane)
@@ -64,43 +61,38 @@ def test_walidacja_nieprawidlowych_danych(zmiana):
         "id_jednostki": "JW-2002",
         "nazwa": "Jednostka Testowa",
         "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
     }
     dane.update(zmiana)
 
-    with TestClient(app) as klient:
-        klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-001"},
-            follow_redirects=False,
-        )
-
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         wynik = klient.post("/jednostki", json=dane)
 
-        assert wynik.status_code == 422
+    assert wynik.status_code == 422
+    pole = next(iter(zmiana))
+    assert any(blad["loc"][-1] == pole for blad in wynik.json()["detail"])
 
 
 @pytest.mark.parametrize(
     "pole",
-    ["id_jednostki", "nazwa", "miejscowosc"],
+    ["id_jednostki", "nazwa", "miejscowosc", "budzet_delegacji"],
 )
 def test_brak_wymaganego_pola(pole):
     dane = {
         "id_jednostki": "JW-2002",
         "nazwa": "Jednostka Testowa",
         "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
     }
     del dane[pole]
 
-    with TestClient(app) as klient:
-        klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-001"},
-            follow_redirects=False,
-        )
-
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         wynik = klient.post("/jednostki", json=dane)
 
-        assert wynik.status_code == 422
+    assert wynik.status_code == 422
+    assert any(blad["loc"][-1] == pole and blad["type"] == "missing" for blad in wynik.json()["detail"])
 
 
 def test_usuwanie_zbednych_spacji():
@@ -108,21 +100,17 @@ def test_usuwanie_zbednych_spacji():
         "id_jednostki": "  JW-2002  ",
         "nazwa": "  Jednostka Testowa  ",
         "miejscowosc": "  Kraków  ",
+        "budzet_delegacji": "1000.00",
     }
 
-    with TestClient(app) as klient:
-        klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-001"},
-            follow_redirects=False,
-        )
-
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         wynik = klient.post("/jednostki", json=dane)
 
-        assert wynik.status_code == 201
-        assert wynik.json()["id_jednostki"] == "JW-2002"
-        assert wynik.json()["nazwa"] == "Jednostka Testowa"
-        assert wynik.json()["miejscowosc"] == "Kraków"
+    assert wynik.status_code == 201
+    assert wynik.json()["id_jednostki"] == "JW-2002"
+    assert wynik.json()["nazwa"] == "Jednostka Testowa"
+    assert wynik.json()["miejscowosc"] == "Kraków"
 
 
 def test_lista_jednostek_zawiera_nowa_jednostke():
@@ -130,24 +118,21 @@ def test_lista_jednostek_zawiera_nowa_jednostke():
         "id_jednostki": "JW-2099",
         "nazwa": "Jednostka Testowa",
         "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
     }
 
-    with TestClient(app) as klient:
-        klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-001"},
-            follow_redirects=False,
-        )
-
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         zapis = klient.post("/jednostki", json=dane)
         assert zapis.status_code == 201
 
+        zaloguj_z_csrf(klient, "ZOL-001")
         odpowiedz = klient.get("/jednostki")
         assert odpowiedz.status_code == 200
-
-        jednostki = odpowiedz.json()
-
-        assert any(j["id_jednostki"] == "JW-2099" and j["nazwa"] == "Jednostka Testowa" for j in jednostki)
+        assert any(
+            jednostka["id_jednostki"] == "JW-2099" and jednostka["nazwa"] == "Jednostka Testowa"
+            for jednostka in odpowiedz.json()
+        )
 
 
 def test_jednostka_pozostaje_po_zaladowaniu_danych_poczatkowych():
@@ -210,7 +195,7 @@ def test_strona_jednostek_wymaga_logowania():
 
 def test_formularz_rejestruje_nowa_jednostke():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient, "ZOL-001")
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
 
         strona = klient.get("/app/jednostki")
         assert strona.status_code == 200
@@ -241,12 +226,13 @@ def test_formularz_rejestruje_nowa_jednostke():
 
 def test_formularz_obsluguje_duplikaty_i_bledne_dane():
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient, "ZOL-001")
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
 
         dane = {
             "id_jednostki": "JW-8882",
             "nazwa": "Jednostka Testowa",
             "miejscowosc": "Kraków",
+            "budzet_delegacji": "1000.00",
             "csrf": klient.headers["X-CSRF-Token"],
         }
 
@@ -298,3 +284,85 @@ def test_formularz_blokuje_brak_csrf():
 
     with sesja() as s:
         assert s.get(Jednostka, "JW-8884") is None
+
+
+@pytest.mark.parametrize("konto", ["ZOL-001", "DEMO-EWIDENCJA"])
+@pytest.mark.parametrize("sciezka", ["/jednostki", "/app/jednostki"])
+def test_rejestracja_jednostki_bez_roli_kwatermistrza_zwraca_403(sciezka, konto):
+    dane = {
+        "id_jednostki": "JW-TEST-403",
+        "nazwa": "Jednostka testowa",
+        "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
+    }
+
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, konto)
+        if sciezka == "/app/jednostki":
+            token = klient.headers.pop("X-CSRF-Token")
+            odpowiedz = klient.post(sciezka, data={**dane, "csrf": token})
+        else:
+            odpowiedz = klient.post(sciezka, json=dane)
+
+        assert odpowiedz.status_code == 403
+        assert "Brak uprawnień do tej rejestracji." in odpowiedz.text
+
+    with sesja() as s:
+        assert s.get(Jednostka, dane["id_jednostki"]) is None
+
+
+@pytest.mark.parametrize(
+    ("budzet", "komunikat"),
+    [
+        (None, "Wpisz zatwierdzony budżet początkowy."),
+        ("0.00", "Wpisz co najmniej 0,01 zł."),
+        ("-0.01", "Wpisz co najmniej 0,01 zł."),
+        ("0.01", None),
+    ],
+)
+def test_budzet_poczatkowy_w_formularzu_kwatermistrza(budzet, komunikat):
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        dane = {
+            "id_jednostki": "JW-BUDZET",
+            "nazwa": "Jednostka testowa",
+            "miejscowosc": "Kraków",
+            "csrf": klient.headers.pop("X-CSRF-Token"),
+        }
+        if budzet is not None:
+            dane["budzet_delegacji"] = budzet
+
+        odpowiedz = klient.post("/app/jednostki", data=dane)
+
+        if komunikat is None:
+            assert odpowiedz.status_code == 303
+        else:
+            assert odpowiedz.status_code == 422
+            assert komunikat in odpowiedz.text
+
+    with sesja() as s:
+        jednostka = s.get(Jednostka, "JW-BUDZET")
+        if komunikat is None:
+            assert jednostka is not None
+            assert jednostka.budzet_delegacji == Decimal("0.01")
+        else:
+            assert jednostka is None
+
+
+@pytest.mark.parametrize(
+    ("konto", "widzi_formularz"),
+    [
+        ("DEMO-KWATERMISTRZ", True),
+        ("DEMO-EWIDENCJA", False),
+        ("ZOL-001", False),
+    ],
+)
+def test_lista_jednostek_i_widocznosc_formularza(konto, widzi_formularz):
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, konto)
+        odpowiedz = klient.get("/app/jednostki")
+
+    assert odpowiedz.status_code == 200
+    assert "Zarejestrowane jednostki wojskowe" in odpowiedz.text
+    assert "JW-1001" in odpowiedz.text
+    assert ('action="/app/jednostki"' in odpowiedz.text) == widzi_formularz

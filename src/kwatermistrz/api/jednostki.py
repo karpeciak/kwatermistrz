@@ -8,8 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..models import Jednostka
-from .zaleznosci import get_sesja, uzytkownik_sesji
+from ..models import Jednostka, Zolnierz
+from .zaleznosci import get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
 router = APIRouter(
     prefix="/jednostki",
@@ -35,8 +35,7 @@ class JednostkaIn(BaseModel):
         max_length=100,
     )
     budzet_delegacji: Decimal = Field(
-        default=Decimal("0.00"),
-        ge=0,
+        gt=0,
         max_digits=12,
         decimal_places=2,
     )
@@ -55,7 +54,16 @@ def lista_jednostek(s: Session = Depends(get_sesja)):
     return s.scalars(select(Jednostka).order_by(Jednostka.id_jednostki)).all()
 
 
-@router.post("", response_model=JednostkaOut, status_code=201)
+def wymagaj_kwatermistrza(operator: Zolnierz = Depends(uzytkownik_sesji)) -> None:
+    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
+
+
+@router.post(
+    "",
+    response_model=JednostkaOut,
+    status_code=201,
+    dependencies=[Depends(wymagaj_kwatermistrza)],
+)
 def zarejestruj_jednostke(
     dane: JednostkaIn,
     s: Session = Depends(get_sesja),

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..api.jednostki import JednostkaIn, zarejestruj_jednostke
+from ..api.jednostki import JednostkaIn, wymagaj_kwatermistrza, zarejestruj_jednostke
 from ..api.zaleznosci import chron_formularze, get_sesja, sprawdz_csrf
 from ..models import Jednostka, Zolnierz
 from .strony import biezacy_uzytkownik, strona
@@ -59,12 +59,13 @@ def dodaj_jednostke(
     id_jednostki: str = Form(""),
     nazwa: str = Form(""),
     miejscowosc: str = Form(""),
-    budzet_delegacji: str = Form("0.00"),
+    budzet_delegacji: str = Form(""),
     csrf: str = Form(""),
     s: Session = Depends(get_sesja),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
     sprawdz_csrf(request, csrf)
+    wymagaj_kwatermistrza(uzytkownik)
 
     formularz = {
         "id_jednostki": id_jednostki,
@@ -89,12 +90,14 @@ def dodaj_jednostke(
             "string_pattern_mismatch": "Wpisz identyfikator bez spacji i innych białych znaków.",
             "decimal_parsing": "Wpisz kwotę jako liczbę, np. 1250.50.",
             "finite_number": "Wpisz skończoną kwotę, np. 1250.50.",
-            "greater_than_equal": "Kwota musi być większa lub równa 0 zł.",
+            "greater_than": "Kwota musi być większa od 0 zł. Wpisz co najmniej 0,01 zł.",
             "decimal_max_digits": "Kwota może mieć łącznie najwyżej 12 cyfr.",
             "decimal_whole_digits": "Przed przecinkiem możesz podać najwyżej 10 cyfr.",
             "decimal_max_places": "Kwota może mieć najwyżej dwa miejsca po przecinku.",
         }
-        if blad["type"] == "string_too_long":
+        if pole == "budzet_delegacji" and not budzet_delegacji.strip():
+            przyczyna = "Wpisz zatwierdzony budżet początkowy."
+        elif blad["type"] == "string_too_long":
             limit = blad["ctx"]["max_length"]
             przyczyna = f"Możesz wpisać najwyżej {limit} znaków."
         else:

@@ -24,6 +24,7 @@
 </div>
 {% endif %}
 
+{% if uzytkownik.rola == "kwatermistrz" %}
 <article>
   <header>
     <h3>Dodaj nową jednostkę wojskową</h3>
@@ -72,15 +73,16 @@
     </label>
 
     <label for="budzet_delegacji">
-      Budżet delegacji (zł)
+      Budżet delegacji (zł) *
       <input
         id="budzet_delegacji"
         name="budzet_delegacji"
         type="number"
-        min="0"
+        min="0.01"
         max="9999999999.99"
         step="0.01"
-        value="{{ dane.get('budzet_delegacji', '0.00') }}"
+        required
+        value="{{ dane.get('budzet_delegacji', '') }}"
       >
     </label>
 
@@ -89,6 +91,7 @@
     </button>
   </form>
 </article>
+{% endif %}
 
 <h3>Zarejestrowane jednostki wojskowe</h3>
 
