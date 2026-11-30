@@ -475,6 +475,12 @@ async def zmiana_terminu_zadania(
 
     Agent Monitorujący przygotuje nowy plan każdej zaplanowanej delegacji i poprosi delegowanego o potwierdzenie.
     """
+    delegacje = await przyjmij_zmiane_terminu(s, broker, id_przedsiewziecia, zmiana)
+    return {"przyjeto": True, "delegacje": delegacje}
+
+
+async def przyjmij_zmiane_terminu(s: Session, broker: Broker, id_przedsiewziecia: str, zmiana: ZmianaTerminuIn):
+    """Zapis nowego terminu i zdarzenie dla każdej zaplanowanej delegacji – wspólne dla API i ekranu przełożonego."""
     p = s.get(Przedsiewziecie, id_przedsiewziecia)
     if p is None:
         raise HTTPException(404, "Nie znaleziono przedsięwzięcia")
@@ -505,7 +511,7 @@ async def zmiana_terminu_zadania(
     s.commit()  # agent musi widzieć nowy termin, zanim dostanie zdarzenie
     for id_delegacji in delegacje:
         await broker.publikuj(Komunikat(typ=Typ.ZMIANA_TERMINU, id_delegacji=id_delegacji, dane=dane))
-    return {"przyjeto": True, "delegacje": delegacje}
+    return delegacje
 
 
 def porownanie_planow(s: Session, d) -> dict | None:

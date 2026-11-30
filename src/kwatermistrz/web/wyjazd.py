@@ -26,6 +26,7 @@ from ..agents.limit_noclegu import (
 )
 from ..agents.zakwaterowanie_alternatywne import komunikat_brak_wojskowych, miejscowosc_delegacji
 from ..agents.zmiana_przejazdu import dostepny_budzet, odwolane_przejazdy, przejazdy_alternatywne
+from ..agents.zmiana_terminu import delegacje_przedsiewziecia
 from ..agents.zmiana_w_podrozy import zmiany_uslug
 from ..api.organizacja import (
     DecyzjaOdstepstwaIn,
@@ -33,6 +34,7 @@ from ..api.organizacja import (
     OczekiwanieIn,
     OdpowiedzNaZmianeIn,
     WyborAlternatywyIn,
+    ZmianaTerminuIn,
     opis_zmiany,
     porownanie_planow,
     przyjmij_decyzje_oczekiwania,
@@ -43,6 +45,7 @@ from ..api.organizacja import (
     przyjmij_wybor,
     przyjmij_wybor_alternatywy,
     przyjmij_wybor_obiektu,
+    przyjmij_zmiane_terminu,
 )
 from ..api.zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, sprawdz_csrf
 from ..messaging import Broker, Komunikat, Typ
@@ -50,6 +53,7 @@ from ..models import (
     Delegacja,
     ObiektZakwaterowania,
     Polaczenie,
+    Przedsiewziecie,
     Przejazd,
     Status,
     StatusRezerwacji,
@@ -424,6 +428,94 @@ async def decyzja_o_nowym_planie(
         )
     wynik = WYNIK_PLAN_POTWIERDZONY if decyzja.potwierdz else WYNIK_BRAK_UDZIALU
     return RedirectResponse(f"/app/wnioski/{d.id_delegacji}/nowy-plan?wynik={wynik}", status_code=303)
+
+
+# ---------------------------------------------------------------- zmiana terminu przez przełożonego (S22IT1S0P2-41)
+
+
+def przedsiewziecie_przelozonego(
+    s: Session, id_delegacji: str, uzytkownik: Zolnierz
+) -> tuple[Delegacja, Przedsiewziecie]:
+    """Termin zadania zmienia przełożony, który zatwierdził delegację – zamiast wywołania API organizatora."""
+    d = s.get(Delegacja, id_delegacji)
+    if d is None or d.id_zatwierdzajacego != uzytkownik.id_zolnierza or d.id_zolnierza == uzytkownik.id_zolnierza:
+        raise HTTPException(404, "Nie znaleziono delegacji")
+    if d.status not in ETAPY_ORGANIZACJI:
+        raise HTTPException(409, "Termin zadania można zmienić po zatwierdzeniu, przed rozpoczęciem podróży")
+    p = s.get(Przedsiewziecie, d.id_przedsiewziecia) if d.id_przedsiewziecia else None
+    if p is None:
+        raise HTTPException(404, "Delegacja nie jest powiązana z przedsięwzięciem")
+    return d, p
+
+
+def _strona_zmiany_terminu(request: Request, s: Session, uzytkownik: Zolnierz, d, p, **kontekst):
+    return strona(
+        request,
+        s,
+        "zmiana_terminu.html",
+        uzytkownik,
+        d=d,
+        p=p,
+        delegacje=delegacje_przedsiewziecia(s, p.id_przedsiewziecia),
+        **kontekst,
+    )
+
+
+@router.get("/wnioski/{id_delegacji}/termin-zadania", response_class=HTMLResponse)
+def zmiana_terminu_zadania(
+    id_delegacji: str,
+    request: Request,
+    wynik: int | None = None,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    d, p = przedsiewziecie_przelozonego(s, id_delegacji, uzytkownik)
+    komunikat = None
+    if wynik is not None:
+        komunikat = (
+            f"Zmieniono termin zadania – system przygotuje nowy plan dla delegacji: {wynik} "
+            "i poprosi delegowanych o potwierdzenie."
+        )
+    return _strona_zmiany_terminu(request, s, uzytkownik, d, p, komunikat=komunikat)
+
+
+@router.post("/wnioski/{id_delegacji}/termin-zadania", response_class=HTMLResponse)
+async def zmien_termin_zadania(
+    id_delegacji: str,
+    request: Request,
+    data_rozpoczecia: str = Form(""),
+    data_zakonczenia: str = Form(""),
+    godzina_rozpoczecia: str = Form(""),
+    powod: str = Form(""),
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    """Krok 1 S22IT1S0P2-41 z interfejsu: nowy termin przedsięwzięcia → nowy plan każdej zaplanowanej delegacji."""
+    d, p = przedsiewziecie_przelozonego(s, id_delegacji, uzytkownik)
+    formularz = await request.form()
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token") or formularz.get("csrf"))
+    wpisane = dict(
+        data_rozpoczecia=data_rozpoczecia,
+        data_zakonczenia=data_zakonczenia,
+        godzina_rozpoczecia=godzina_rozpoczecia or None,
+        powod=powod.strip() or None,
+    )
+    try:
+        delegacje = await przyjmij_zmiane_terminu(s, broker, p.id_przedsiewziecia, ZmianaTerminuIn(**wpisane))
+    except (ValidationError, HTTPException) as e:
+        if isinstance(e, HTTPException) and e.status_code not in (409, 422):
+            raise
+        if isinstance(e, HTTPException):
+            komunikat = str(e.detail)
+        elif any(b["type"] == "value_error" for b in e.errors()):
+            komunikat = next(b["msg"] for b in e.errors() if b["type"] == "value_error").removeprefix("Value error, ")
+        else:
+            komunikat = "Podaj poprawną datę rozpoczęcia i zakończenia zadania."
+        odp = _strona_zmiany_terminu(request, s, uzytkownik, d, p, komunikat=komunikat, blad=True, wpisane=wpisane)
+        odp.status_code = 422
+        return odp
+    return RedirectResponse(f"/app/wnioski/{d.id_delegacji}/termin-zadania?wynik={len(delegacje)}", status_code=303)
 
 
 # ---------------------------------------------------------------- zakwaterowanie (S22IT1S0P2-99)
