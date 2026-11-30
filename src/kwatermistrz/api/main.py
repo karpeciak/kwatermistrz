@@ -23,10 +23,12 @@ from ..messaging import Broker
 from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
 from ..web import jednostki as web_jednostki
+from ..web import przedsiewziecia as web_przedsiewziecia
 from ..web import strony, wyjazd
 from . import (
     jednostki,
     organizacja,
+    przedsiewziecia,
     przynaleznosc,
     rozliczenia,
     slowniki,
@@ -61,6 +63,7 @@ for modul in (
     wnioski,
     zatwierdzenia,
     organizacja,
+    przedsiewziecia,
     rozliczenia,
     slowniki,
     jednostki,
@@ -74,6 +77,7 @@ for modul in (
 app.include_router(strony.router)
 app.include_router(wyjazd.router)  # S22IT1S0P2-45, -99
 app.include_router(web_jednostki.router)
+app.include_router(web_przedsiewziecia.router)
 app.mount("/statyczne", StaticFiles(directory=strony.KATALOG / "statyczne"), name="statyczne")
 
 
