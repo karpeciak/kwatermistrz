@@ -23,16 +23,20 @@ def limit_na_dzien(s: Session, jednostka: Jednostka, dzien: date | None) -> Limi
 
 
 def budzet_i_wykorzystanie(s: Session, jednostka: Jednostka, dzien: date | None) -> tuple[Decimal, Decimal]:
-    """Zwraca przyznany budżet i wykorzystanie w okresie dnia wyjazdu.
+    """Zwraca parę z ograniczenia dającego mniejszą kwotę dostępną.
 
     Poza okresem limitu zachowuje historyczne liczniki budżetu jednostki.
-    W obrębie limitu uwzględnia zaangażowanie zatwierdzonych delegacji
-    oraz rzeczywiste wydatki z zatwierdzonych rozliczeń.
+    W obrębie limitu porównuje budżet całej jednostki z limitem okresowym,
+    który uwzględnia zaangażowanie zatwierdzonych delegacji oraz rzeczywiste
+    wydatki z zatwierdzonych rozliczeń w jego okresie.
     """
     budzet = jednostka.budzet_delegacji or Decimal("0")
+    wykorzystany_globalnie = (jednostka.budzet_wykorzystany or Decimal("0")) + (
+        jednostka.budzet_wydatkowany or Decimal("0")
+    )
     limit = limit_na_dzien(s, jednostka, dzien)
     if limit is None:
-        return budzet, (jednostka.budzet_wykorzystany or Decimal("0")) + (jednostka.budzet_wydatkowany or Decimal("0"))
+        return budzet, wykorzystany_globalnie
 
     wpisy = s.execute(
         select(Delegacja, Rozliczenie)
@@ -56,7 +60,9 @@ def budzet_i_wykorzystanie(s: Session, jednostka: Jednostka, dzien: date | None)
             wykorzystany += szacuj_koszt(
                 delegacja.data_wyjazdu, delegacja.data_powrotu, delegacja.potrzeba_zakwaterowania
             ) or Decimal("0")
-    return min(budzet, limit.kwota), wykorzystany
+    if budzet - wykorzystany_globalnie <= limit.kwota - wykorzystany:
+        return budzet, wykorzystany_globalnie
+    return limit.kwota, wykorzystany
 
 
 def budzet_na_dzien(s: Session, jednostka: Jednostka, dzien: date | None) -> Decimal:

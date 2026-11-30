@@ -98,6 +98,46 @@ def test_dwa_okresy_nie_przenosza_wykorzystania_i_niezalezne_zatwierdzenie(broke
         assert s.get(Jednostka, "JW-1001").budzet_wykorzystany == Decimal("11000")
 
 
+def test_limit_okresowy_nie_pozwala_przekroczyc_budzetu_calej_jednostki(broker):
+    with sesja() as s:
+        jednostka = s.get(Jednostka, "JW-1001")
+        jednostka.budzet_delegacji = Decimal("50000")
+        jednostka.budzet_wydatkowany = Decimal("49000")
+        zarejestruj_limit(
+            s,
+            "JW-1001",
+            LimitIn(kwota=Decimal("10000"), obowiazuje_od=date(2027, 4, 1), obowiazuje_do=date(2027, 6, 30)),
+        )
+        s.add(
+            Delegacja(
+                id_delegacji="DEL-BUDZET-OGOLNY",
+                id_zolnierza="ZOL-003",
+                data_wyjazdu=date(2027, 4, 10),
+                data_powrotu=date(2027, 4, 11),
+                szacowany_koszt=Decimal("8000"),
+                id_zatwierdzajacego="ZOL-001",
+                status=Status.W_AKCEPTACJI,
+            )
+        )
+        przelozony = s.get(Zolnierz, "ZOL-001")
+        assert budzet_jednostki(s, przelozony, data_wyjazdu=date(2027, 4, 10)).pozostaly == Decimal("1000")
+        wynik = asyncio.run(decyzja_zbiorcza(s, broker, przelozony, ["DEL-BUDZET-OGOLNY"], "Zgoda"))
+        assert wynik.wstrzymane == ["DEL-BUDZET-OGOLNY"]
+    asyncio.run(broker.dostarczaj([AgentZatwierdzen(broker)]))
+    asyncio.run(
+        broker.publikuj(
+            Komunikat(
+                typ=Typ.DECYZJA_PRZELOZONEGO,
+                id_delegacji="DEL-BUDZET-OGOLNY",
+                dane={"id_osoby": "ZOL-001", "decyzja": "Zgoda", "koszt": "8000"},
+            )
+        )
+    )
+    asyncio.run(broker.dostarczaj([AgentZatwierdzen(broker)]))
+    with sesja() as s:
+        assert s.get(Delegacja, "DEL-BUDZET-OGOLNY").decyzja is None
+
+
 def test_wydatki_z_rozliczenia_zastępują_zaangazowanie_w_okresie():
     with sesja() as s:
         j = s.get(Jednostka, "JW-1001")
