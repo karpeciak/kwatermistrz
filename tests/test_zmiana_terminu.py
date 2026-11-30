@@ -432,3 +432,55 @@ def test_odwolany_przejazd_i_zamienniki_z_poprzedniego_terminu_sa_anulowane(klie
     assert przejazdy(StatusRezerwacji.ODWOLANA) == [] and przejazdy(StatusRezerwacji.ALTERNATYWA) == []
     wybrane = przejazdy(StatusRezerwacji.WYBRANA)
     assert sorted((r.kierunek, r.data_przejazdu) for r in wybrane) == [("Powrót", NOWY_KONIEC), ("Tam", NOWY_START)]
+
+
+# ---------------------------------------------------------------- zmiana terminu z interfejsu przełożonego
+
+
+def test_przelozony_zmienia_termin_z_ekranu_wniosku(klient, broker):
+    zaloguj_z_csrf(klient, PRZELOZONY)
+    assert "Zmień termin zadania" in klient.get(f"/app/wnioski/{DEL}").text
+    strona = klient.get(f"/app/wnioski/{DEL}/termin-zadania").text
+    assert "Szkolenie testowe -41" in strona and DEL in strona
+
+    odp = klient.post(
+        f"/app/wnioski/{DEL}/termin-zadania",
+        data={
+            "data_rozpoczecia": NOWY_START.isoformat(),
+            "data_zakonczenia": NOWY_KONIEC.isoformat(),
+            "powod": "Zmiana harmonogramu",
+        },
+    )
+    assert odp.status_code == 303 and odp.headers["location"].endswith("?wynik=1")
+    dostarcz(broker)
+
+    with sesja() as s:
+        p = s.get(Przedsiewziecie, PRZ)
+        assert (p.data_rozpoczecia, p.data_zakonczenia, p.godzina_rozpoczecia) == (NOWY_START, NOWY_KONIEC, time(10))
+    (zmiana,) = zmiany()
+    assert zmiana.status == StatusZmianyTerminu.OCZEKUJE
+    assert "nowy plan dla delegacji: 1" in klient.get(odp.headers["location"]).text
+
+
+def test_ekran_zmiany_terminu_pokazuje_bledy(klient, broker):
+    zaloguj_z_csrf(klient, PRZELOZONY)
+    url = f"/app/wnioski/{DEL}/termin-zadania"
+
+    odwrotnie = {"data_rozpoczecia": NOWY_KONIEC.isoformat(), "data_zakonczenia": NOWY_START.isoformat()}
+    odp = klient.post(url, data=odwrotnie)
+    assert odp.status_code == 422 and "nie może poprzedzać" in odp.text
+    odp = klient.post(url, data={"data_rozpoczecia": START.isoformat(), "data_zakonczenia": KONIEC.isoformat()})
+    assert odp.status_code == 422 and "nie zmienił" in odp.text
+    assert "Podaj poprawną datę" in klient.post(url, data={}).text
+    assert zmiany() == []
+
+
+def test_termin_zmienia_tylko_przelozony(klient, broker):
+    zaloguj_z_csrf(klient, DELEGOWANY)
+    assert "Zmień termin zadania" not in klient.get(f"/app/wnioski/{DEL}").text
+    assert klient.get(f"/app/wnioski/{DEL}/termin-zadania").status_code == 404
+    odp = klient.post(
+        f"/app/wnioski/{DEL}/termin-zadania",
+        data={"data_rozpoczecia": NOWY_START.isoformat(), "data_zakonczenia": NOWY_KONIEC.isoformat()},
+    )
+    assert odp.status_code == 404 and zmiany() == []

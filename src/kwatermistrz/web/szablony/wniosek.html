@@ -70,6 +70,10 @@
   </div>
 </article>
 {% endif %}
+{# S22IT1S0P2-41: przełożony zmienia termin zadania (zamiast komunikatu z systemu organizatora) #}
+{% if przedsiewziecie and d.status in ("zatwierdzony", "zorganizowany") and uzytkownik.id_zolnierza == d.id_zatwierdzajacego and uzytkownik.id_zolnierza != d.id_zolnierza %}
+<p><a role="button" class="secondary" href="/app/wnioski/{{ d.id_delegacji }}/termin-zadania">Zmień termin zadania</a></p>
+{% endif %}
 {# S22IT1S0P2-40: wniosek o odstępstwo od limitu noclegowego czeka na decyzję przełożonego #}
 {% if odstepstwo_noclegu and uzytkownik.id_zolnierza != d.id_zolnierza %}
 <p class="komunikat ostrzezenie" role="status">Delegowany prosi o odstępstwo od limitu noclegowego.
