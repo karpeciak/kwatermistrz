@@ -19,6 +19,7 @@
         <li><a href="/app/pulpit">Moje wnioski</a></li>
         <li><a href="/app/podroze">Podróże</a></li>
         <li><a href="/app/jednostki">Jednostki</a></li>
+        {% if uzytkownik.rola == "kwatermistrz" %}<li><a href="/app/jednostki/{{ uzytkownik.id_jednostki }}/limity">Limity</a></li>{% endif %}
         <li><a href="/app/przedsiewziecia">Przedsięwzięcia</a></li>
         <li><a href="/app/wnioski/nowy">Nowy wniosek</a></li>
         <li><a href="/app/zolnierze">Żołnierze</a></li>
