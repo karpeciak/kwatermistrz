@@ -64,3 +64,39 @@ def test_formularz_podsumowanie_potwierdzenie_i_ponowienie():
         duplikat = klient.post("/app/przedsiewziecia", data=formularz)
         assert duplikat.status_code == 409
         assert "już istnieje" in duplikat.text
+
+
+def test_bug_07_odrzuca_przeszle_przedsiewziecie_w_api_i_formularzu():
+    stare = {**DANE, "data_rozpoczecia": "2020-03-01", "data_zakonczenia": "2020-03-04"}
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        assert klient.post("/przedsiewziecia", json=stare).status_code == 422
+        formularz = {**stare, "csrf": klient.headers["X-CSRF-Token"]}
+        assert klient.post("/app/przedsiewziecia/podsumowanie", data=formularz).status_code == 422
+        assert klient.post("/app/przedsiewziecia", data=formularz).status_code == 422
+
+
+def test_bug_08_wykrywa_duplikat_z_polskimi_wielkimi_literami():
+    dane = {**DANE, "nazwa": "Ćwiczenie Łączności", "miejscowosc": "Łódź"}
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        assert klient.post("/przedsiewziecia", json=dane).status_code == 201
+        wariant = {**dane, "nazwa": "ĆWICZENIE ŁĄCZNOŚCI", "miejscowosc": "ŁÓDŹ"}
+        assert klient.post("/przedsiewziecia", json=wariant).status_code == 409
+        assert (
+            klient.post("/app/przedsiewziecia", data={**wariant, "csrf": klient.headers["X-CSRF-Token"]}).status_code
+            == 409
+        )
+
+
+def test_bug_09_godzina_w_podsumowaniu_i_na_liscie_bez_sekund():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        formularz = {**DANE, "godzina_rozpoczecia": "09:00", "csrf": klient.headers["X-CSRF-Token"]}
+        podglad = klient.post("/app/przedsiewziecia/podsumowanie", data=formularz)
+        assert podglad.status_code == 200
+        assert "<dd>09:00</dd>" in podglad.text
+        assert 'name="godzina_rozpoczecia" value="09:00"' in podglad.text
+        assert "09:00:00" not in podglad.text
+        assert klient.post("/app/przedsiewziecia", data=formularz).status_code == 303
+        assert "09:00:00" not in klient.get("/app/przedsiewziecia").text
