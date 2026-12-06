@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..db import teraz
+from ..db import teraz_lokalnie
 from ..models import Przedsiewziecie, Zolnierz
 from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
@@ -34,7 +34,7 @@ class PrzedsiewziecieDane(BaseModel):
 class PrzedsiewziecieIn(PrzedsiewziecieDane):
     @model_validator(mode="after")
     def okres(self):
-        if self.data_rozpoczecia < teraz().date():
+        if self.data_rozpoczecia < teraz_lokalnie().date():
             raise ValueError("Data rozpoczęcia nie może być w przeszłości")
         if self.data_zakonczenia < self.data_rozpoczecia:
             raise ValueError("Data zakończenia nie może poprzedzać daty rozpoczęcia")

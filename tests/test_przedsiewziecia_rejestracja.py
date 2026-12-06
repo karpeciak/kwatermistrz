@@ -1,17 +1,23 @@
 """S22IT1S0P2-125: API i formularz rejestracji przedsięwzięcia."""
 
+from datetime import datetime, time, timedelta
+
+import pytest
 from fastapi.testclient import TestClient
 from pomoc_sesji import zaloguj_z_csrf
+from pydantic import ValidationError
 
 from kwatermistrz.api.main import app
-from kwatermistrz.db import sesja
+from kwatermistrz.api.przedsiewziecia import PrzedsiewziecieIn
+from kwatermistrz.db import sesja, teraz_lokalnie
 from kwatermistrz.models import Przedsiewziecie
 
+DZIEN = teraz_lokalnie().date() + timedelta(days=90)
 DANE = {
     "nazwa": "Szkolenie logistyczne 2027",
     "miejscowosc": "Kraków",
-    "data_rozpoczecia": "2027-03-01",
-    "data_zakonczenia": "2027-03-04",
+    "data_rozpoczecia": DZIEN.isoformat(),
+    "data_zakonczenia": (DZIEN + timedelta(days=3)).isoformat(),
     "godzina_rozpoczecia": "08:30",
 }
 
@@ -33,7 +39,12 @@ def test_api_walidacja_i_duplikaty():
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         assert klient.post("/przedsiewziecia", json={**DANE, "nazwa": " "}).status_code == 422
-        assert klient.post("/przedsiewziecia", json={**DANE, "data_zakonczenia": "2027-02-28"}).status_code == 422
+        assert (
+            klient.post(
+                "/przedsiewziecia", json={**DANE, "data_zakonczenia": (DZIEN - timedelta(days=1)).isoformat()}
+            ).status_code
+            == 422
+        )
         assert klient.post("/przedsiewziecia", json=DANE).status_code == 201
         assert klient.post("/przedsiewziecia", json={**DANE, "nazwa": "SZKOLENIE LOGISTYCZNE 2027"}).status_code == 409
 
@@ -67,13 +78,33 @@ def test_formularz_podsumowanie_potwierdzenie_i_ponowienie():
 
 
 def test_bug_07_odrzuca_przeszle_przedsiewziecie_w_api_i_formularzu():
-    stare = {**DANE, "data_rozpoczecia": "2020-03-01", "data_zakonczenia": "2020-03-04"}
+    stare = {
+        **DANE,
+        "data_rozpoczecia": (DZIEN - timedelta(days=91)).isoformat(),
+        "data_zakonczenia": (DZIEN - timedelta(days=88)).isoformat(),
+    }
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
         assert klient.post("/przedsiewziecia", json=stare).status_code == 422
         formularz = {**stare, "csrf": klient.headers["X-CSRF-Token"]}
         assert klient.post("/app/przedsiewziecia/podsumowanie", data=formularz).status_code == 422
         assert klient.post("/app/przedsiewziecia", data=formularz).status_code == 422
+
+
+def test_bug_07_walidacja_stosuje_date_lokalna_polska(monkeypatch):
+    dzis_lokalnie = DZIEN + timedelta(days=1)
+    monkeypatch.setattr(
+        "kwatermistrz.api.przedsiewziecia.teraz_lokalnie",
+        lambda: datetime.combine(dzis_lokalnie, time(0, 30)),
+    )
+    wczoraj = {
+        **DANE,
+        "data_rozpoczecia": (dzis_lokalnie - timedelta(days=1)).isoformat(),
+        "data_zakonczenia": dzis_lokalnie.isoformat(),
+    }
+    with pytest.raises(ValidationError):
+        PrzedsiewziecieIn.model_validate(wczoraj)
+    PrzedsiewziecieIn.model_validate({**wczoraj, "data_rozpoczecia": dzis_lokalnie.isoformat()})
 
 
 def test_bug_08_wykrywa_duplikat_z_polskimi_wielkimi_literami():
