@@ -224,6 +224,7 @@ def test_formularz_pozwala_wybrac_i_zmienic_bezposredniego_podwladnego(klient):
     assert "/app/zolnierze/ZOL-003/przynaleznosc" in strona.text
     profil = klient.get("/app/zolnierze/ZOL-003/przynaleznosc")
     assert profil.status_code == 200 and "Zapisz zmianę jednostki" in profil.text
+    assert "JW 2002 - Batalion Dowodzenia — Krakow (JW-2002)" in profil.text
     odpowiedz = klient.post(
         "/app/zolnierze/ZOL-003/przynaleznosc",
         data={"id_jednostki": "JW-2002", "data_od": data_po_biezacym_wpisie().isoformat()},

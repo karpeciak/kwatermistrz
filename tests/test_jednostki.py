@@ -30,6 +30,84 @@ def test_rejestracja_jednostki():
         assert duplikat.status_code == 409
 
 
+def test_api_odrzuca_id_jednostki_rozniace_sie_tylko_wielkoscia_liter():
+    pierwsza = {
+        "id_jednostki": "JW-C1",
+        "nazwa": "Jednostka Pierwsza",
+        "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
+    }
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        assert klient.post("/jednostki", json=pierwsza).status_code == 201
+
+        duplikat = klient.post(
+            "/jednostki",
+            json={**pierwsza, "id_jednostki": "  jw-c1  ", "nazwa": "Jednostka Druga"},
+        )
+
+    assert duplikat.status_code == 409
+    assert duplikat.json()["detail"] == "Jednostka o podanym identyfikatorze już istnieje"
+    with sesja() as s:
+        assert s.get(Jednostka, "JW-C1") is not None
+        assert s.get(Jednostka, "jw-c1") is None
+
+
+def test_formularz_odrzuca_id_jednostki_rozniace_sie_tylko_wielkoscia_liter():
+    dane = {
+        "id_jednostki": "JW-C2",
+        "nazwa": "Jednostka Pierwsza",
+        "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
+    }
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        token = klient.headers["X-CSRF-Token"]
+        assert klient.post("/app/jednostki", data={**dane, "csrf": token}).status_code == 303
+
+        duplikat = klient.post(
+            "/app/jednostki",
+            data={**dane, "id_jednostki": "jw-c2", "nazwa": "Jednostka Druga", "csrf": token},
+        )
+
+    assert duplikat.status_code == 409
+    assert "Jednostka o podanym identyfikatorze już istnieje" in duplikat.text
+    with sesja() as s:
+        assert s.get(Jednostka, "jw-c2") is None
+
+
+@pytest.mark.parametrize("sciezka", ["/jednostki", "/app/jednostki"])
+def test_rejestracja_odrzuca_powtorzona_nazwe_i_miejscowosc_bez_wzgledu_na_wielkosc_liter(sciezka):
+    pierwsza = {
+        "id_jednostki": "JW-NM-1",
+        "nazwa": "Batalion Dowodzenia",
+        "miejscowosc": "Kraków",
+        "budzet_delegacji": "1000.00",
+    }
+    druga = {
+        **pierwsza,
+        "id_jednostki": "JW-NM-2",
+        "nazwa": "  batalion dowodzenia  ",
+        "miejscowosc": "  KRAKÓW  ",
+    }
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        if sciezka.startswith("/app/"):
+            token = klient.headers["X-CSRF-Token"]
+            pierwszy = klient.post(sciezka, data={**pierwsza, "csrf": token})
+            duplikat = klient.post(sciezka, data={**druga, "csrf": token})
+        else:
+            pierwszy = klient.post(sciezka, json=pierwsza)
+            duplikat = klient.post(sciezka, json=druga)
+
+    assert pierwszy.status_code in (201, 303)
+    assert duplikat.status_code == 409
+    assert "Jednostka o podanej nazwie i miejscowości już istnieje" in duplikat.text
+    with sesja() as s:
+        assert s.get(Jednostka, "JW-NM-1") is not None
+        assert s.get(Jednostka, "JW-NM-2") is None
+
+
 def test_brak_sesji():
     with TestClient(app) as klient:
         wynik = klient.post(

@@ -520,6 +520,7 @@ def _widok_zolnierzy(
     *,
     formularz: dict[str, str] | None = None,
     blad: str = "",
+    dodano: bool = False,
     status: int = 200,
 ):
     zapytanie = select(Zolnierz).where(Zolnierz.id_jednostki == uzytkownik.id_jednostki).order_by(Zolnierz.id_zolnierza)
@@ -534,6 +535,7 @@ def _widok_zolnierzy(
         jednostki=jednostki,
         formularz=formularz or {},
         blad=blad,
+        dodano=dodano,
     )
     odpowiedz.status_code = status
     return odpowiedz
@@ -542,10 +544,11 @@ def _widok_zolnierzy(
 @router.get("/zolnierze", response_class=HTMLResponse)
 def lista_zolnierzy(
     request: Request,
+    dodano: bool = False,
     s: Session = Depends(get_sesja),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
-    return _widok_zolnierzy(request, s, uzytkownik)
+    return _widok_zolnierzy(request, s, uzytkownik, dodano=dodano)
 
 
 @router.post("/zolnierze", response_class=HTMLResponse)
@@ -614,7 +617,7 @@ def dodaj_zolnierza(
             request, s, uzytkownik, formularz=formularz, blad=str(exc.detail), status=exc.status_code
         )
 
-    return RedirectResponse("/app/zolnierze", status_code=303)
+    return RedirectResponse("/app/zolnierze?dodano=true", status_code=303)
 
 
 @router.get("/zolnierze/{id_zolnierza}/przynaleznosc", response_class=HTMLResponse)

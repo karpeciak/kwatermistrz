@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -61,7 +62,10 @@ def zarejestruj_zolnierza(
         "ewidencja_osobowa",
         id_jednostki=dane.id_jednostki,
     )
-    if s.get(Zolnierz, dane.id_zolnierza) is not None:
+    istniejacy_id = s.scalar(
+        select(Zolnierz.id_zolnierza).where(func.lower(Zolnierz.id_zolnierza) == dane.id_zolnierza.lower())
+    )
+    if istniejacy_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Żołnierz o podanym identyfikatorze już istnieje",
@@ -71,6 +75,12 @@ def zarejestruj_zolnierza(
         raise HTTPException(
             status_code=422,
             detail="Wskazana jednostka wojskowa nie istnieje",
+        )
+
+    if dane.id_przelozonego is not None and dane.id_przelozonego == dane.id_zastepcy:
+        raise HTTPException(
+            status_code=422,
+            detail="Przełożony i zastępca muszą być różnymi osobami",
         )
 
     for nazwa, forma, identyfikator in (

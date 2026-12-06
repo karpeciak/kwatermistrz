@@ -3,6 +3,9 @@
 {% block tytul %}Ewidencja żołnierzy{% endblock %}
 
 {% block tresc %}
+{% if dodano %}
+<p class="komunikat" role="status">Żołnierz został zarejestrowany.</p>
+{% endif %}
 <h2>Ewidencja żołnierzy</h2>
 
 {% if uzytkownik.rola == "ewidencja_osobowa" %}

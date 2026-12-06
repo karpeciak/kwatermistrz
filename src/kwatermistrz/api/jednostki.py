@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -68,10 +68,25 @@ def zarejestruj_jednostke(
     dane: JednostkaIn,
     s: Session = Depends(get_sesja),
 ):
-    if s.get(Jednostka, dane.id_jednostki) is not None:
+    istniejacy_id = s.scalar(
+        select(Jednostka.id_jednostki).where(func.lower(Jednostka.id_jednostki) == dane.id_jednostki.lower())
+    )
+    if istniejacy_id is not None:
         raise HTTPException(
             status_code=409,
             detail="Jednostka o podanym identyfikatorze już istnieje",
+        )
+
+    istniejaca_nazwa = s.scalar(
+        select(Jednostka.id_jednostki).where(
+            func.lower(Jednostka.nazwa) == dane.nazwa.lower(),
+            func.lower(Jednostka.miejscowosc) == dane.miejscowosc.lower(),
+        )
+    )
+    if istniejaca_nazwa is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Jednostka o podanej nazwie i miejscowości już istnieje",
         )
 
     jednostka = Jednostka(**dane.model_dump())

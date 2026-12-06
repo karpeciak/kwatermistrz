@@ -31,7 +31,7 @@
       <select id="id_jednostki" name="id_jednostki" required>
         <option value="">Wybierz jednostkę</option>
         {% for jednostka in jednostki %}
-        <option value="{{ jednostka.id_jednostki }}"{% if formularz.get("id_jednostki") == jednostka.id_jednostki %} selected{% endif %}>{{ jednostka.nazwa }} - {{ jednostka.miejscowosc }}</option>
+        <option value="{{ jednostka.id_jednostki }}"{% if formularz.get("id_jednostki") == jednostka.id_jednostki %} selected{% endif %}>{{ jednostka.nazwa }} — {{ jednostka.miejscowosc }} ({{ jednostka.id_jednostki }})</option>
         {% endfor %}
       </select>
     </label>

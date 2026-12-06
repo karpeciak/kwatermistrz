@@ -97,11 +97,13 @@ def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
         zapis = klient.post("/app/zolnierze", data=formularz)
 
         assert zapis.status_code == 303
-        assert zapis.headers["location"] == "/app/zolnierze"
+        assert zapis.headers["location"] == "/app/zolnierze?dodano=true"
 
         lista = klient.get(zapis.headers["location"])
 
         assert lista.status_code == 200
+        assert '<p class="komunikat" role="status">' in lista.text
+        assert "Żołnierz został zarejestrowany." in lista.text
         assert f"<td>{DANE['id_zolnierza']}</td>" in lista.text
         assert f"<td>{DANE['imie_nazwisko']}</td>" in lista.text
 
@@ -127,6 +129,7 @@ def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
 
         assert odpowiedz.status_code == 409
         assert "Żołnierz o podanym identyfikatorze już istnieje" in odpowiedz.text
+        assert "Żołnierz został zarejestrowany." not in odpowiedz.text
         assert 'value="ZOL-001"' in odpowiedz.text
         assert 'value="kpr."' in odpowiedz.text
         assert 'value="Jan Testowy"' in odpowiedz.text
@@ -257,6 +260,43 @@ def test_duplikat_identyfikatora():
         assert drugi.status_code == 409
 
 
+def test_api_odrzuca_id_zolnierza_rozniace_sie_tylko_wielkoscia_liter_bez_historii_duplikatu():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        pierwszy = klient.post("/zolnierze", json=DANE)
+        duplikat = klient.post(
+            "/zolnierze",
+            json={**DANE, "id_zolnierza": "  zol-8090  ", "imie_nazwisko": "Druga Osoba"},
+        )
+
+    assert pierwszy.status_code == 201
+    assert duplikat.status_code == 409
+    assert duplikat.json()["detail"] == "Żołnierz o podanym identyfikatorze już istnieje"
+    with sesja() as s:
+        assert s.get(Zolnierz, "ZOL-8090") is not None
+        assert s.get(Zolnierz, "zol-8090") is None
+        assert historia_przynaleznosci(s, "zol-8090") == []
+
+
+def test_formularz_odrzuca_id_zolnierza_rozniace_sie_tylko_wielkoscia_liter():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        token = klient.headers["X-CSRF-Token"]
+        assert klient.post("/app/zolnierze", data={**DANE, "csrf": token}).status_code == 303
+
+        duplikat = klient.post(
+            "/app/zolnierze",
+            data={**DANE, "id_zolnierza": "zol-8090", "imie_nazwisko": "Druga Osoba", "csrf": token},
+        )
+
+    assert duplikat.status_code == 409
+    assert "Żołnierz o podanym identyfikatorze już istnieje" in duplikat.text
+    assert "Żołnierz został zarejestrowany." not in duplikat.text
+    with sesja() as s:
+        assert s.get(Zolnierz, "zol-8090") is None
+        assert historia_przynaleznosci(s, "zol-8090") == []
+
+
 @pytest.mark.parametrize(
     "pole",
     [
@@ -310,6 +350,24 @@ def test_poprawne_powiazania_sluzbowe():
         assert odpowiedz.status_code == 201
         assert odpowiedz.json()["id_przelozonego"] == "ZOL-001"
         assert odpowiedz.json()["id_zastepcy"] == "ZOL-002"
+
+
+@pytest.mark.parametrize("sciezka", ["/zolnierze", "/app/zolnierze"])
+def test_rejestracja_odrzuca_te_sama_osobe_jako_przelozonego_i_zastepce(sciezka):
+    dane = {**DANE, "id_przelozonego": "ZOL-001", "id_zastepcy": "ZOL-001"}
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        if sciezka.startswith("/app/"):
+            odpowiedz = klient.post(sciezka, data={**dane, "csrf": klient.headers["X-CSRF-Token"]})
+        else:
+            odpowiedz = klient.post(sciezka, json=dane)
+
+    assert odpowiedz.status_code == 422
+    assert "Przełożony i zastępca muszą być różnymi osobami" in odpowiedz.text
+    assert "Żołnierz został zarejestrowany." not in odpowiedz.text
+    with sesja() as s:
+        assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
+        assert historia_przynaleznosci(s, DANE["id_zolnierza"]) == []
 
 
 @pytest.mark.parametrize(
