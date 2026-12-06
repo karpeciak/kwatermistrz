@@ -10,11 +10,13 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__
 from ..config import settings
@@ -60,6 +62,21 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Kwatermistrz API", version=__version__, lifespan=lifespan)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def blad_http(request: Request, exc: StarletteHTTPException):
+    if request.url.path.startswith("/app/") and exc.status_code in {403, 404}:
+        tytul = "Brak dostępu" if exc.status_code == 403 else "Nie znaleziono strony"
+        return strony.szablony.TemplateResponse(
+            request=request,
+            name="error.html",
+            context={"uzytkownik": None, "tytul": tytul, "komunikat": str(exc.detail)},
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
+    return await http_exception_handler(request, exc)
+
 
 for modul in (
     wnioski,
