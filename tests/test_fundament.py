@@ -72,12 +72,19 @@ def test_migracja_bazy_sprzed_sprintu_1_zachowuje_dane(tmp_path):
         historia = polaczenie.execute(
             text("SELECT id_jednostki, data_od, data_do, zrodlo FROM przynaleznosc_jednostki WHERE id_zolnierza = 'Z1'")
         ).one()
+        klucze = polaczenie.execute(
+            text(
+                "SELECT jednostka.klucz_id, jednostka.klucz_nazwy, zolnierz.klucz_id "
+                "FROM jednostka JOIN zolnierz ON zolnierz.id_jednostki = jednostka.id_jednostki"
+            )
+        ).one()
         wersja = polaczenie.execute(text("SELECT version_num FROM alembic_version")).scalar()
     assert status == Status.W_AKCEPTACJI
     assert od_kiedy is not None
     assert id_jednostki == "JW-1"
     assert historia[0] == "JW-1" and historia[1] is not None and historia[2] is None and historia[3] == "migracja"
-    assert wersja == "0010"  # S22IT1S0P2-116: limity finansowe
+    assert klucze == ("jw-1", "9:jednostka|8:warszawa", "z1")
+    assert wersja == "0011"
 
 
 def test_downgrade_historii_nie_uszkadza_innych_tabel(tmp_path):
@@ -100,6 +107,30 @@ def konfiguracja_migracji(polaczenie):
     cfg.set_main_option("script_location", "src/kwatermistrz/migracje")
     cfg.attributes["polaczenie"] = polaczenie
     return cfg
+
+
+def test_migracja_kluczy_normalizacji_przerywa_przy_kolizji_i_zachowuje_rekordy(tmp_path):
+    silnik = create_engine(f"sqlite:///{(tmp_path / 'kolizja-normalizacji.db').as_posix()}")
+    with silnik.begin() as polaczenie:
+        cfg = konfiguracja_migracji(polaczenie)
+        command.upgrade(cfg, "0010")
+        polaczenie.execute(
+            text(
+                "INSERT INTO jednostka (id_jednostki, nazwa, miejscowosc, budzet_delegacji) VALUES "
+                "('JW-Ż1', 'Batalion Łączności', 'ŁÓDŹ', 1000), "
+                "('jw-ż1', 'Inna jednostka', 'Warszawa', 1000)"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="kolizj"):
+        with silnik.begin() as polaczenie:
+            command.upgrade(konfiguracja_migracji(polaczenie), "head")
+
+    with silnik.connect() as polaczenie:
+        jednostki = polaczenie.execute(text("SELECT id_jednostki FROM jednostka ORDER BY id_jednostki")).scalars().all()
+        wersja = polaczenie.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    assert jednostki == ["JW-Ż1", "jw-ż1"]
+    assert wersja == "0010"
 
 
 def dodaj_stary_dokument(polaczenie, id_dokumentu: int, rodzaj: str, numer: str, klucz: str) -> None:

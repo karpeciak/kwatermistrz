@@ -4,12 +4,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import teraz
 from ..models import Jednostka, PrzynaleznoscJednostki, Zolnierz
+from ..normalizacja import klucz_tekstu
 from .schemas import ZolnierzOut
 from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
@@ -62,9 +63,8 @@ def zarejestruj_zolnierza(
         "ewidencja_osobowa",
         id_jednostki=dane.id_jednostki,
     )
-    istniejacy_id = s.scalar(
-        select(Zolnierz.id_zolnierza).where(func.lower(Zolnierz.id_zolnierza) == dane.id_zolnierza.lower())
-    )
+    klucz_id = klucz_tekstu(dane.id_zolnierza)
+    istniejacy_id = s.scalar(select(Zolnierz.id_zolnierza).where(Zolnierz.klucz_id == klucz_id))
     if istniejacy_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -102,7 +102,7 @@ def zarejestruj_zolnierza(
                 detail=f"Nie istnieje wskazany {nazwa}",
             )
 
-    zolnierz = Zolnierz(**dane.model_dump())
+    zolnierz = Zolnierz(klucz_id=klucz_id, **dane.model_dump())
     s.add(zolnierz)
 
     try:
@@ -119,9 +119,13 @@ def zarejestruj_zolnierza(
         s.flush()
     except IntegrityError as exc:
         s.rollback()
+        if s.scalar(select(Zolnierz.id_zolnierza).where(Zolnierz.klucz_id == klucz_id)) is not None:
+            detail = "Żołnierz o podanym identyfikatorze już istnieje"
+        else:
+            detail = "Nie udało się zapisać żołnierza z powodu konfliktu danych"
         raise HTTPException(
             status_code=409,
-            detail="Nie udało się zapisać żołnierza z powodu konfliktu danych",
+            detail=detail,
         ) from exc
 
     return zolnierz

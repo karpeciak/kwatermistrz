@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 from pomoc_sesji import zaloguj_z_csrf
+from sqlalchemy.exc import IntegrityError
 
 from kwatermistrz.api.main import app
 from kwatermistrz.db import sesja
@@ -32,7 +33,7 @@ def test_rejestracja_jednostki():
 
 def test_api_odrzuca_id_jednostki_rozniace_sie_tylko_wielkoscia_liter():
     pierwsza = {
-        "id_jednostki": "JW-C1",
+        "id_jednostki": "JW-Ż1",
         "nazwa": "Jednostka Pierwsza",
         "miejscowosc": "Kraków",
         "budzet_delegacji": "1000.00",
@@ -43,14 +44,37 @@ def test_api_odrzuca_id_jednostki_rozniace_sie_tylko_wielkoscia_liter():
 
         duplikat = klient.post(
             "/jednostki",
-            json={**pierwsza, "id_jednostki": "  jw-c1  ", "nazwa": "Jednostka Druga"},
+            json={**pierwsza, "id_jednostki": "  jw-ż1  ", "nazwa": "Jednostka Druga"},
         )
 
     assert duplikat.status_code == 409
     assert duplikat.json()["detail"] == "Jednostka o podanym identyfikatorze już istnieje"
     with sesja() as s:
-        assert s.get(Jednostka, "JW-C1") is not None
-        assert s.get(Jednostka, "jw-c1") is None
+        assert s.get(Jednostka, "JW-Ż1") is not None
+        assert s.get(Jednostka, "jw-ż1") is None
+
+
+def test_baza_odrzuca_duplikat_znormalizowanego_id_jednostki():
+    with sesja() as s:
+        s.add_all(
+            [
+                Jednostka(
+                    id_jednostki="JW-Ż1",
+                    nazwa="Jednostka Pierwsza",
+                    miejscowosc="Kraków",
+                    budzet_delegacji=Decimal("1000.00"),
+                ),
+                Jednostka(
+                    id_jednostki="jw-ż1",
+                    nazwa="Jednostka Druga",
+                    miejscowosc="Warszawa",
+                    budzet_delegacji=Decimal("1000.00"),
+                ),
+            ]
+        )
+        with pytest.raises(IntegrityError):
+            s.flush()
+        s.rollback()
 
 
 def test_formularz_odrzuca_id_jednostki_rozniace_sie_tylko_wielkoscia_liter():
@@ -77,18 +101,29 @@ def test_formularz_odrzuca_id_jednostki_rozniace_sie_tylko_wielkoscia_liter():
 
 
 @pytest.mark.parametrize("sciezka", ["/jednostki", "/app/jednostki"])
-def test_rejestracja_odrzuca_powtorzona_nazwe_i_miejscowosc_bez_wzgledu_na_wielkosc_liter(sciezka):
+@pytest.mark.parametrize(
+    "pierwsza_miejscowosc,druga_miejscowosc",
+    [
+        ("Kraków", "KRAKÓW"),
+        ("KRAKÓW", "Kraków"),
+        ("Łódź", "łódź"),
+        ("ŁÓDŹ", "łódź"),
+    ],
+)
+def test_rejestracja_odrzuca_powtorzona_nazwe_i_miejscowosc_bez_wzgledu_na_wielkosc_liter(
+    sciezka, pierwsza_miejscowosc, druga_miejscowosc
+):
     pierwsza = {
         "id_jednostki": "JW-NM-1",
-        "nazwa": "Batalion Dowodzenia",
-        "miejscowosc": "Kraków",
+        "nazwa": "Batalion Łączności",
+        "miejscowosc": pierwsza_miejscowosc,
         "budzet_delegacji": "1000.00",
     }
     druga = {
         **pierwsza,
         "id_jednostki": "JW-NM-2",
-        "nazwa": "  batalion dowodzenia  ",
-        "miejscowosc": "  KRAKÓW  ",
+        "nazwa": "  BATALION ŁĄCZNOŚCI  ",
+        "miejscowosc": f"  {druga_miejscowosc}  ",
     }
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
@@ -104,7 +139,9 @@ def test_rejestracja_odrzuca_powtorzona_nazwe_i_miejscowosc_bez_wzgledu_na_wielk
     assert duplikat.status_code == 409
     assert "Jednostka o podanej nazwie i miejscowości już istnieje" in duplikat.text
     with sesja() as s:
-        assert s.get(Jednostka, "JW-NM-1") is not None
+        zapisana = s.get(Jednostka, "JW-NM-1")
+        assert zapisana.nazwa == "Batalion Łączności"
+        assert zapisana.miejscowosc == pierwsza_miejscowosc
         assert s.get(Jednostka, "JW-NM-2") is None
 
 

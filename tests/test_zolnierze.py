@@ -261,21 +261,22 @@ def test_duplikat_identyfikatora():
 
 
 def test_api_odrzuca_id_zolnierza_rozniace_sie_tylko_wielkoscia_liter_bez_historii_duplikatu():
+    pierwszy_zolnierz = {**DANE, "id_zolnierza": "ZOL-Ż1"}
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
-        pierwszy = klient.post("/zolnierze", json=DANE)
+        pierwszy = klient.post("/zolnierze", json=pierwszy_zolnierz)
         duplikat = klient.post(
             "/zolnierze",
-            json={**DANE, "id_zolnierza": "  zol-8090  ", "imie_nazwisko": "Druga Osoba"},
+            json={**DANE, "id_zolnierza": "  zol-ż1  ", "imie_nazwisko": "Druga Osoba"},
         )
 
     assert pierwszy.status_code == 201
     assert duplikat.status_code == 409
     assert duplikat.json()["detail"] == "Żołnierz o podanym identyfikatorze już istnieje"
     with sesja() as s:
-        assert s.get(Zolnierz, "ZOL-8090") is not None
-        assert s.get(Zolnierz, "zol-8090") is None
-        assert historia_przynaleznosci(s, "zol-8090") == []
+        assert s.get(Zolnierz, "ZOL-Ż1") is not None
+        assert s.get(Zolnierz, "zol-ż1") is None
+        assert historia_przynaleznosci(s, "zol-ż1") == []
 
 
 def test_formularz_odrzuca_id_zolnierza_rozniace_sie_tylko_wielkoscia_liter():

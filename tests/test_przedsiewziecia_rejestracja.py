@@ -38,6 +38,16 @@ def test_api_walidacja_i_duplikaty():
         assert klient.post("/przedsiewziecia", json={**DANE, "nazwa": "SZKOLENIE LOGISTYCZNE 2027"}).status_code == 409
 
 
+def test_api_odrzuca_duplikat_przedsiewziecia_z_polskimi_literami_w_obu_kierunkach():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+        pierwsze = klient.post("/przedsiewziecia", json={**DANE, "miejscowosc": "ŁÓDŹ"})
+        duplikat = klient.post("/przedsiewziecia", json={**DANE, "miejscowosc": "łódź"})
+
+    assert pierwsze.status_code == 201
+    assert duplikat.status_code == 409
+
+
 def test_uprawnienia_i_csrf():
     with TestClient(app, follow_redirects=False) as klient:
         assert klient.get("/przedsiewziecia").status_code == 401

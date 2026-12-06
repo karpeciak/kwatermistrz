@@ -5,11 +5,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Przedsiewziecie, Zolnierz
+from ..normalizacja import klucz_zlozony
 from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
 router = APIRouter(
@@ -52,22 +53,34 @@ def lista_przedsiewziec(s: Session) -> list[Przedsiewziecie]:
 def zarejestruj_przedsiewziecie(s: Session, dane: PrzedsiewziecieIn) -> Przedsiewziecie:
     # Ta sama nazwa, miejscowość i początek szkolenia oznaczają to samo
     # przedsięwzięcie, nawet gdy omyłkowo podano inny koniec.
+    klucz_nazwy = klucz_zlozony(dane.nazwa, dane.miejscowosc)
     duplikat = s.scalar(
         select(Przedsiewziecie.id_przedsiewziecia).where(
-            func.lower(Przedsiewziecie.nazwa) == dane.nazwa.lower(),
-            func.lower(Przedsiewziecie.miejscowosc) == dane.miejscowosc.lower(),
+            Przedsiewziecie.klucz_nazwy == klucz_nazwy,
             Przedsiewziecie.data_rozpoczecia == dane.data_rozpoczecia,
         )
     )
     if duplikat is not None:
         raise HTTPException(409, f"Podobne przedsięwzięcie już istnieje: {duplikat}")
 
-    przedsiewziecie = Przedsiewziecie(id_przedsiewziecia=f"PRZ-{uuid4().hex[:12].upper()}", **dane.model_dump())
+    przedsiewziecie = Przedsiewziecie(
+        id_przedsiewziecia=f"PRZ-{uuid4().hex[:12].upper()}",
+        klucz_nazwy=klucz_nazwy,
+        **dane.model_dump(),
+    )
     s.add(przedsiewziecie)
     try:
         s.flush()
     except IntegrityError as exc:
         s.rollback()
+        duplikat = s.scalar(
+            select(Przedsiewziecie.id_przedsiewziecia).where(
+                Przedsiewziecie.klucz_nazwy == klucz_nazwy,
+                Przedsiewziecie.data_rozpoczecia == dane.data_rozpoczecia,
+            )
+        )
+        if duplikat is not None:
+            raise HTTPException(409, f"Podobne przedsięwzięcie już istnieje: {duplikat}") from exc
         raise HTTPException(409, "Nie udało się zarejestrować przedsięwzięcia") from exc
     return przedsiewziecie
 

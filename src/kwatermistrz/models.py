@@ -7,10 +7,25 @@ zna agenta i delegację). Dzięki temu w modelu nie ma cyklu Agent → LogOperac
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Time
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    Time,
+    event,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, teraz
+from .normalizacja import klucz_tekstu, klucz_zlozony
 
 
 class Status:
@@ -89,10 +104,16 @@ class StatusRozliczenia:
 
 class Jednostka(Base):
     __tablename__ = "jednostka"
+    __table_args__ = (
+        Index("ux_jednostka_klucz_id", "klucz_id", unique=True),
+        Index("ux_jednostka_klucz_nazwy", "klucz_nazwy", unique=True),
+    )
 
     id_jednostki: Mapped[str] = mapped_column(String(20), primary_key=True)
+    klucz_id: Mapped[str] = mapped_column(String(60))
     nazwa: Mapped[str] = mapped_column(String(200))
     miejscowosc: Mapped[str] = mapped_column(String(100))
+    klucz_nazwy: Mapped[str] = mapped_column(String(1000))
     budzet_delegacji: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     # Kwota zaangażowana w zatwierdzone delegacje – dostępny budżet dla S22IT1S0P2-35
     budzet_wykorzystany: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0, server_default="0")
@@ -116,8 +137,10 @@ class LimitFinansowy(Base):
 
 class Zolnierz(Base):
     __tablename__ = "zolnierz"
+    __table_args__ = (Index("ux_zolnierz_klucz_id", "klucz_id", unique=True),)
 
     id_zolnierza: Mapped[str] = mapped_column(String(20), primary_key=True)
+    klucz_id: Mapped[str] = mapped_column(String(60))
     stopien: Mapped[str] = mapped_column(String(30))
     imie_nazwisko: Mapped[str] = mapped_column(String(120))
     id_jednostki: Mapped[str] = mapped_column(ForeignKey("jednostka.id_jednostki"))
@@ -145,15 +168,43 @@ class PrzynaleznoscJednostki(Base):
 
 class Przedsiewziecie(Base):
     __tablename__ = "przedsiewziecie"
+    __table_args__ = (
+        Index(
+            "ux_przedsiewziecie_klucz_nazwy_data",
+            "klucz_nazwy",
+            "data_rozpoczecia",
+            unique=True,
+        ),
+    )
 
     id_przedsiewziecia: Mapped[str] = mapped_column(String(20), primary_key=True)
     nazwa: Mapped[str] = mapped_column(String(200))
     miejscowosc: Mapped[str] = mapped_column(String(100))
+    klucz_nazwy: Mapped[str] = mapped_column(String(1000))
     data_rozpoczecia: Mapped[date] = mapped_column(Date)
     data_zakonczenia: Mapped[date] = mapped_column(Date)
     pierwotna_data_zakonczenia: Mapped[date | None] = mapped_column(Date)
     # Godzina rozpoczęcia zajęć – ocena terminowości dojazdu (S22IT1S0P2-27, -39)
     godzina_rozpoczecia: Mapped[time | None] = mapped_column(Time)
+
+
+@event.listens_for(Jednostka, "before_insert")
+@event.listens_for(Jednostka, "before_update")
+def _ustaw_klucze_jednostki(_mapper, _polaczenie, jednostka: Jednostka) -> None:
+    jednostka.klucz_id = klucz_tekstu(jednostka.id_jednostki)
+    jednostka.klucz_nazwy = klucz_zlozony(jednostka.nazwa, jednostka.miejscowosc)
+
+
+@event.listens_for(Zolnierz, "before_insert")
+@event.listens_for(Zolnierz, "before_update")
+def _ustaw_klucz_zolnierza(_mapper, _polaczenie, zolnierz: Zolnierz) -> None:
+    zolnierz.klucz_id = klucz_tekstu(zolnierz.id_zolnierza)
+
+
+@event.listens_for(Przedsiewziecie, "before_insert")
+@event.listens_for(Przedsiewziecie, "before_update")
+def _ustaw_klucz_przedsiewziecia(_mapper, _polaczenie, przedsiewziecie: Przedsiewziecie) -> None:
+    przedsiewziecie.klucz_nazwy = klucz_zlozony(przedsiewziecie.nazwa, przedsiewziecie.miejscowosc)
 
 
 class ObiektZakwaterowania(Base):
