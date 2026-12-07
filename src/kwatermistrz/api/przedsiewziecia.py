@@ -1,14 +1,16 @@
 """Rejestracja przedsięwzięć służbowych (S22IT1S0P2-122, -123)."""
 
 from datetime import date, time
+from unicodedata import normalize
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..db import teraz_lokalnie
 from ..models import Przedsiewziecie, Zolnierz
 from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
@@ -19,7 +21,7 @@ router = APIRouter(
 )
 
 
-class PrzedsiewziecieIn(BaseModel):
+class PrzedsiewziecieDane(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     nazwa: str = Field(min_length=1, max_length=200)
@@ -28,14 +30,18 @@ class PrzedsiewziecieIn(BaseModel):
     data_zakonczenia: date
     godzina_rozpoczecia: time | None = None
 
+
+class PrzedsiewziecieIn(PrzedsiewziecieDane):
     @model_validator(mode="after")
     def okres(self):
+        if self.data_rozpoczecia < teraz_lokalnie().date():
+            raise ValueError("Data rozpoczęcia nie może być w przeszłości")
         if self.data_zakonczenia < self.data_rozpoczecia:
             raise ValueError("Data zakończenia nie może poprzedzać daty rozpoczęcia")
         return self
 
 
-class PrzedsiewziecieOut(PrzedsiewziecieIn):
+class PrzedsiewziecieOut(PrzedsiewziecieDane):
     model_config = ConfigDict(from_attributes=True)
 
     id_przedsiewziecia: str
@@ -52,12 +58,17 @@ def lista_przedsiewziec(s: Session) -> list[Przedsiewziecie]:
 def zarejestruj_przedsiewziecie(s: Session, dane: PrzedsiewziecieIn) -> Przedsiewziecie:
     # Ta sama nazwa, miejscowość i początek szkolenia oznaczają to samo
     # przedsięwzięcie, nawet gdy omyłkowo podano inny koniec.
-    duplikat = s.scalar(
-        select(Przedsiewziecie.id_przedsiewziecia).where(
-            func.lower(Przedsiewziecie.nazwa) == dane.nazwa.lower(),
-            func.lower(Przedsiewziecie.miejscowosc) == dane.miejscowosc.lower(),
-            Przedsiewziecie.data_rozpoczecia == dane.data_rozpoczecia,
-        )
+    def klucz(wartosc: str) -> str:
+        return normalize("NFC", wartosc).casefold()
+
+    kandydaci = s.scalars(select(Przedsiewziecie).where(Przedsiewziecie.data_rozpoczecia == dane.data_rozpoczecia))
+    duplikat = next(
+        (
+            p.id_przedsiewziecia
+            for p in kandydaci
+            if klucz(p.nazwa) == klucz(dane.nazwa) and klucz(p.miejscowosc) == klucz(dane.miejscowosc)
+        ),
+        None,
     )
     if duplikat is not None:
         raise HTTPException(409, f"Podobne przedsięwzięcie już istnieje: {duplikat}")
