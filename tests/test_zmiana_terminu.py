@@ -65,9 +65,9 @@ def broker() -> BrokerZHistoria:
 
 
 @pytest.fixture
-def klient(broker):
+def klient(broker, naglowki_integracji):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app, follow_redirects=False) as c:
+    with TestClient(app, follow_redirects=False, headers=naglowki_integracji["organizator"]) as c:
         yield c
     app.dependency_overrides.clear()
 

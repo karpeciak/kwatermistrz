@@ -61,9 +61,9 @@ def broker() -> BrokerZHistoria:
 
 
 @pytest.fixture
-def klient(broker):
+def klient(broker, naglowki_integracji):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app, follow_redirects=False) as c:
+    with TestClient(app, follow_redirects=False, headers=naglowki_integracji["transport"]) as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -278,10 +278,20 @@ def test_opoznienie_bez_potrzeby_zamiennika_nie_zmienia_planu(broker):
     assert any("bez zmian" in t for t in broker.powiadomienia(DELEGOWANY))
 
 
-def test_brak_dostepnosci_noclegu_daje_obiekt_wojskowy_w_limicie(broker):
+def test_brak_dostepnosci_noclegu_daje_obiekt_wojskowy_w_limicie(klient, broker, naglowki_integracji):
     ids = utworz()
 
-    zglos(broker, "zakwaterowanie", ids["nocleg"], rodzaj="brak dostępności")
+    dane = {
+        "usluga": "zakwaterowanie",
+        "rodzaj": "brak dostępności",
+        "id_obiektu": "OBJ-03",
+        "data": DZIS.isoformat(),
+    }
+    assert klient.post("/zmiany-uslug", json=dane).status_code == 401
+    assert not broker.wyslane
+    odp = klient.post("/zmiany-uslug", json=dane, headers=naglowki_integracji["zakwaterowanie"])
+    assert odp.status_code == 202 and odp.json()["delegacje"] == [DEL]
+    dostarcz(broker)
 
     (zmiana,) = zmiany()
     zastepczy = nocleg(zmiana.id_zakwaterowania_zastepczego)

@@ -78,6 +78,7 @@ from ..podroze import (
     sprawdz_dodanie_wariantu,
     zestawienie,
 )
+from .integracje import uwierzytelnij_integracje, wymagaj_integracji
 from .zaleznosci import dostep_do_podrozy, get_broker, get_sesja, pobierz_delegacje, sprawdz_csrf, uzytkownik_sesji
 
 router = APIRouter(tags=["Organizacja wyjazdu"])
@@ -188,6 +189,7 @@ async def odwolanie_przejazdu(
     id_delegacji: str,
     id_przejazdu: int,
     odwolanie: OdwolanieIn,
+    uprawnienia: set[str] = Depends(uwierzytelnij_integracje),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
 ):
@@ -195,6 +197,7 @@ async def odwolanie_przejazdu(
 
     Agent Monitorujący zapisze odwołanie, przygotuje przejazdy alternatywne i powiadomi delegowanego.
     """
+    wymagaj_integracji(uprawnienia, "transport")
     d = pobierz_delegacje(s, id_delegacji)
     r = s.get(Przejazd, id_przejazdu)
     if r is None or r.id_delegacji != id_delegacji:
@@ -468,6 +471,7 @@ class ZmianaTerminuIn(BaseModel):
 async def zmiana_terminu_zadania(
     id_przedsiewziecia: str,
     zmiana: ZmianaTerminuIn,
+    uprawnienia: set[str] = Depends(uwierzytelnij_integracje),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
 ):
@@ -475,6 +479,7 @@ async def zmiana_terminu_zadania(
 
     Agent Monitorujący przygotuje nowy plan każdej zaplanowanej delegacji i poprosi delegowanego o potwierdzenie.
     """
+    wymagaj_integracji(uprawnienia, "organizator")
     delegacje = await przyjmij_zmiane_terminu(s, broker, id_przedsiewziecia, zmiana)
     return {"przyjeto": True, "delegacje": delegacje}
 
@@ -720,6 +725,7 @@ class ZmianaUslugiIn(BaseModel):
 @router.post("/zmiany-uslug", status_code=202)
 async def zmiana_uslugi(
     zmiana: ZmianaUslugiIn,
+    uprawnienia: set[str] = Depends(uwierzytelnij_integracje),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
 ):
@@ -728,6 +734,7 @@ async def zmiana_uslugi(
     System identyfikuje delegacje w trakcie realizacji, których rezerwacje obejmuje zmiana, a Agent Monitorujący
     przygotowuje dla każdej rozwiązanie zastępcze i powiadamia delegowanego.
     """
+    wymagaj_integracji(uprawnienia, zmiana.usluga)
     trafione = identyfikuj_delegacje(s, zmiana.usluga, zmiana.data, zmiana.id_polaczenia, zmiana.id_obiektu)
     if not trafione:
         raise HTTPException(404, "Zmiana nie dotyczy żadnej delegacji w trakcie realizacji")

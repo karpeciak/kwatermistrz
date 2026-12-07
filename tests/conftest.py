@@ -56,6 +56,21 @@ def broker() -> AtrapaBrokera:
     return AtrapaBrokera()
 
 
+@pytest.fixture
+def naglowki_integracji(monkeypatch):
+    from pydantic import SecretStr
+
+    from kwatermistrz.config import settings
+
+    naglowki = {}
+    for usluga in ("transport", "zakwaterowanie", "organizator"):
+        klucz = f"klucz-testowy-{usluga}"
+        pole = {"transport": "transportu", "zakwaterowanie": "zakwaterowania", "organizator": "organizatora"}[usluga]
+        monkeypatch.setattr(settings, f"klucz_api_{pole}", SecretStr(klucz))
+        naglowki[usluga] = {"X-API-Key": klucz}
+    return naglowki
+
+
 @pytest.fixture(autouse=True)
 def bez_zewnetrznego_api(monkeypatch):
     """Testy nie mogą przez przypadek wysłać zapytania do Photon/OpenStreetMap."""

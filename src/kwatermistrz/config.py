@@ -26,5 +26,9 @@ class Settings(BaseSettings):
     # Liczba prób obsługi komunikatu, zanim operacja zostanie uznana za nieudaną
     max_prob: int = 3
 
+    klucz_api_transportu: SecretStr | None = None
+    klucz_api_zakwaterowania: SecretStr | None = None
+    klucz_api_organizatora: SecretStr | None = None
+
 
 settings = Settings()
