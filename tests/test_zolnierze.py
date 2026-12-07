@@ -94,14 +94,17 @@ def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
             "id_zastepcy": "ZOL-002",
         }
 
+        komunikat = 'role="status">Żołnierz został zarejestrowany.'
+        assert komunikat not in klient.get("/app/zolnierze").text
         zapis = klient.post("/app/zolnierze", data=formularz)
 
         assert zapis.status_code == 303
-        assert zapis.headers["location"] == "/app/zolnierze"
+        assert zapis.headers["location"] == "/app/zolnierze?dodano=true"
 
         lista = klient.get(zapis.headers["location"])
 
         assert lista.status_code == 200
+        assert komunikat in lista.text
         assert f"<td>{DANE['id_zolnierza']}</td>" in lista.text
         assert f"<td>{DANE['imie_nazwisko']}</td>" in lista.text
 
@@ -114,12 +117,13 @@ def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
         assert zolnierz.id_zastepcy == "ZOL-002"
 
 
-def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
+@pytest.mark.parametrize("id_zolnierza", ["ZOL-001", "zol-001"])
+def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane(id_zolnierza):
     with TestClient(app, follow_redirects=False) as klient:
         zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
         formularz = {
             **DANE,
-            "id_zolnierza": "ZOL-001",
+            "id_zolnierza": id_zolnierza,
             "csrf": klient.headers.pop("X-CSRF-Token"),
         }
 
@@ -127,10 +131,36 @@ def test_formularz_odrzuca_duplikat_i_zachowuje_wpisane_dane():
 
         assert odpowiedz.status_code == 409
         assert "Żołnierz o podanym identyfikatorze już istnieje" in odpowiedz.text
-        assert 'value="ZOL-001"' in odpowiedz.text
+        assert "Żołnierz został zarejestrowany." not in odpowiedz.text
+        assert f'value="{id_zolnierza}"' in odpowiedz.text
         assert 'value="kpr."' in odpowiedz.text
         assert 'value="Jan Testowy"' in odpowiedz.text
         assert 'value="JW-1001" selected' in odpowiedz.text
+
+
+def test_api_odrzuca_id_zolnierza_rozniace_sie_wielkoscia_liter():
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        assert klient.post("/zolnierze", json=DANE).status_code == 201
+        dane = {**DANE, "id_zolnierza": DANE["id_zolnierza"].lower()}
+        wynik = klient.post("/zolnierze", json=dane)
+        assert wynik.status_code == 409
+        assert wynik.json()["detail"] == "Żołnierz o podanym identyfikatorze już istnieje"
+
+
+@pytest.mark.parametrize("sciezka", ["/zolnierze", "/app/zolnierze"])
+def test_przelozony_i_zastepca_musza_byc_roznymi_osobami(sciezka):
+    dane = {**DANE, "id_przelozonego": "ZOL-001", "id_zastepcy": "ZOL-001"}
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
+        if sciezka == "/zolnierze":
+            wynik = klient.post(sciezka, json=dane)
+        else:
+            wynik = klient.post(sciezka, data={**dane, "csrf": klient.headers["X-CSRF-Token"]})
+        assert wynik.status_code == 422
+        assert "Zastępca musi być inną osobą niż przełożony" in wynik.text
+    with sesja() as s:
+        assert s.get(Zolnierz, DANE["id_zolnierza"]) is None
 
 
 def test_formularz_wyjasnia_spacje_w_identyfikatorze_zolnierza():

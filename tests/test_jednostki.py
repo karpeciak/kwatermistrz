@@ -30,6 +30,46 @@ def test_rejestracja_jednostki():
         assert duplikat.status_code == 409
 
 
+@pytest.mark.parametrize("sciezka", ["/jednostki", "/app/jednostki"])
+def test_rejestracja_odrzuca_duplikaty_id_i_nazwy_w_miejscowosci(sciezka):
+    dane = {"id_jednostki": "Jw-C1", "nazwa": "Pułk Duplikat", "miejscowosc": "Kraków", "budzet_delegacji": "10"}
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "DEMO-KWATERMISTRZ")
+
+        def rejestruj(**zmiany):
+            rekord = {**dane, **zmiany}
+            if sciezka == "/jednostki":
+                return klient.post(sciezka, json=rekord)
+            return klient.post(sciezka, data={**rekord, "csrf": klient.headers["X-CSRF-Token"]})
+
+        sukces = 201 if sciezka == "/jednostki" else 303
+        assert rejestruj().status_code == sukces
+        konflikt_id = rejestruj(id_jednostki="jw-c1", nazwa="Inna jednostka")
+        assert konflikt_id.status_code == 409
+        assert "Jednostka o podanym identyfikatorze już istnieje" in konflikt_id.text
+        konflikt_nazwy = rejestruj(id_jednostki="JW-B1", nazwa="PUŁK DUPLIKAT", miejscowosc="KRAKÓW")
+        assert konflikt_nazwy.status_code == 409
+        assert "Jednostka o tej nazwie w tej miejscowości już istnieje" in konflikt_nazwy.text
+        assert rejestruj(id_jednostki="JW-B1", miejscowosc="Poznań").status_code == sukces
+
+    with sesja() as s:
+        assert s.get(Jednostka, "jw-c1") is None
+        assert s.get(Jednostka, "Jw-C1").nazwa == "Pułk Duplikat"
+
+
+def test_wybor_jednostki_rozroznia_wczesniejsze_wpisy_o_tej_samej_nazwie():
+    with sesja() as s:
+        for identyfikator in ("JW-A1", "JW-B1"):
+            s.add(Jednostka(id_jednostki=identyfikator, nazwa="Pułk Duplikat", miejscowosc="Kraków"))
+
+    with TestClient(app, follow_redirects=False) as klient:
+        zaloguj_z_csrf(klient, "ZOL-001")
+        strona = klient.get("/app/zolnierze/ZOL-003/przynaleznosc")
+        assert strona.status_code == 200
+        for identyfikator in ("JW-A1", "JW-B1"):
+            assert f"Pułk Duplikat - Kraków ({identyfikator})</option>" in strona.text
+
+
 def test_brak_sesji():
     with TestClient(app) as klient:
         wynik = klient.post(

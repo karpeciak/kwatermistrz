@@ -5,6 +5,10 @@
 {% block tresc %}
 <h2>Ewidencja żołnierzy</h2>
 
+{% if dodano %}
+<p class="komunikat" role="status">Żołnierz został zarejestrowany.</p>
+{% endif %}
+
 {% if uzytkownik.rola == "ewidencja_osobowa" %}
 <article>
   <h3>Zarejestruj żołnierza</h3>
