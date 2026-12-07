@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..ewidencja import identyfikator_zajety
 from ..models import Jednostka, Zolnierz
 from .zaleznosci import get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
 
@@ -68,11 +69,16 @@ def zarejestruj_jednostke(
     dane: JednostkaIn,
     s: Session = Depends(get_sesja),
 ):
-    if s.get(Jednostka, dane.id_jednostki) is not None:
+    if identyfikator_zajety(s, Jednostka.id_jednostki, dane.id_jednostki):
         raise HTTPException(
             status_code=409,
             detail="Jednostka o podanym identyfikatorze już istnieje",
         )
+
+    klucz = (dane.nazwa.casefold(), dane.miejscowosc.casefold())
+    for nazwa, miejscowosc in s.execute(select(Jednostka.nazwa, Jednostka.miejscowosc)):
+        if (nazwa.strip().casefold(), miejscowosc.strip().casefold()) == klucz:
+            raise HTTPException(409, "Jednostka o tej nazwie w tej miejscowości już istnieje")
 
     jednostka = Jednostka(**dane.model_dump())
     s.add(jednostka)

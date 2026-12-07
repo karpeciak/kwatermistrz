@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import teraz
+from ..ewidencja import identyfikator_zajety
 from ..models import Jednostka, PrzynaleznoscJednostki, Zolnierz
 from .schemas import ZolnierzOut
 from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
@@ -61,7 +62,7 @@ def zarejestruj_zolnierza(
         "ewidencja_osobowa",
         id_jednostki=dane.id_jednostki,
     )
-    if s.get(Zolnierz, dane.id_zolnierza) is not None:
+    if identyfikator_zajety(s, Zolnierz.id_zolnierza, dane.id_zolnierza):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Żołnierz o podanym identyfikatorze już istnieje",
@@ -91,6 +92,9 @@ def zarejestruj_zolnierza(
                 status_code=422,
                 detail=f"Nie istnieje wskazany {nazwa}",
             )
+
+    if dane.id_przelozonego is not None and dane.id_przelozonego == dane.id_zastepcy:
+        raise HTTPException(422, "Zastępca musi być inną osobą niż przełożony")
 
     zolnierz = Zolnierz(**dane.model_dump())
     s.add(zolnierz)
