@@ -83,6 +83,20 @@ az containerapp update -g kwatermistrz-rg -n kw-agenci --min-replicas 1
 
 Zatrzymany serwer PostgreSQL Azure uruchamia automatycznie po 7 dniach.
 
+## Klucze symulowanych integracji
+
+W aplikacji `kw-api` ustaw osobne sekrety Container Apps i powiąż je przez `secretref:`
+z odpowiednimi zmiennymi środowiskowymi. Klient integracji przekazuje klucz w nagłówku `X-API-Key`.
+
+| Zmienna | Operacje |
+|---|---|
+| `KLUCZ_API_TRANSPORTU` | `POST /delegacje/{id}/przejazdy/{id_przejazdu}/odwolanie` i zmiany w `POST /zmiany-uslug` dla transportu |
+| `KLUCZ_API_ZAKWATEROWANIA` | `POST /zmiany-uslug` dla zakwaterowania |
+| `KLUCZ_API_ORGANIZATORA` | `POST /przedsiewziecia/{id}/termin` z integracji organizatora |
+
+Brak sekretu dla danej integracji blokuje jej zgłoszenia kodem `401`. Zmiana terminu przez
+zalogowanego przełożonego w `/app` nadal korzysta z uprawnień użytkownika.
+
 ## Odtworzenie środowiska od zera
 
 1. RabbitMQ: konto na [cloudamqp.com](https://www.cloudamqp.com/) → instancja *Little Lemur* (Azure, West Europe)
