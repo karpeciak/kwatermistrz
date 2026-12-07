@@ -1,0 +1,44 @@
+{% extends "baza.html" %}
+{% block tytul %}Termin zadania – {{ d.id_delegacji }}{% endblock %}
+{% block tresc %}
+<p><a href="/app/wnioski/{{ d.id_delegacji }}">← Wniosek {{ d.id_delegacji }}</a></p>
+
+<div class="naglowek-strony">
+  <h2>Zmiana terminu zadania</h2>
+  <span class="status duzy {{ d.status | klasa_statusu }}">{{ d.status }}</span>
+</div>
+
+{% if komunikat %}
+<p class="{{ 'bledy' if blad else 'komunikat' }}" role="{{ 'alert' if blad else 'status' }}">{{ komunikat }}</p>
+{% endif %}
+
+{# S22IT1S0P2-41 (podzadanie 157): przełożony wprowadza nowy termin przedsięwzięcia – dalej działa Agent Monitorujący #}
+<article>
+  <header><strong>{{ p.nazwa }}</strong> – {{ p.miejscowosc }}</header>
+  <dl>
+    <dt>Obecny termin</dt>
+    <dd>{{ p.data_rozpoczecia.strftime('%d.%m.%Y') }} – {{ p.data_zakonczenia.strftime('%d.%m.%Y') }}</dd>
+    <dt>Początek zajęć</dt>
+    <dd>{{ p.godzina_rozpoczecia.strftime('%H:%M') if p.godzina_rozpoczecia else 'Nie podano' }}</dd>
+    <dt>Zaplanowane delegacje ({{ delegacje | length }})</dt>
+    <dd>{% for x in delegacje %}{{ x.id_delegacji }} ({{ x.status }}){% if not loop.last %}, {% endif %}{% else %}brak{% endfor %}</dd>
+  </dl>
+
+  <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/termin-zadania">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid">
+      <label>Nowa data rozpoczęcia *
+        <input name="data_rozpoczecia" type="date" required value="{{ (wpisane or {}).get('data_rozpoczecia') or '' }}"></label>
+      <label>Nowa data zakończenia *
+        <input name="data_zakonczenia" type="date" required value="{{ (wpisane or {}).get('data_zakonczenia') or '' }}"></label>
+    </div>
+    <label>Godzina rozpoczęcia zajęć <small>(puste – bez zmian)</small>
+      <input name="godzina_rozpoczecia" type="time" value="{{ (wpisane or {}).get('godzina_rozpoczecia') or '' }}"></label>
+    <label>Powód zmiany <small>(zobaczą go delegowani)</small>
+      <input name="powod" maxlength="500" value="{{ (wpisane or {}).get('powod') or '' }}"></label>
+    <small>Zmiana dotyczy wszystkich zaplanowanych delegacji na to przedsięwzięcie – system przygotuje dla każdej
+      nowy plan przejazdów i noclegu, a delegowani potwierdzą go albo zgłoszą brak możliwości udziału.</small>
+    <button type="submit">Zmień termin zadania</button>
+  </form>
+</article>
+{% endblock %}
