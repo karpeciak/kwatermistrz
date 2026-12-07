@@ -90,7 +90,10 @@
       <div><small>Miejsce</small><p>{{ d.miejsce_docelowe or w.get("miejsce_docelowe") or "–" }}</p></div>
     </div>
     <div class="grid">
-      <div><small>Termin</small><p><span class="bez-lamania">{{ w.get("data_wyjazdu") | data_pl }} – {{ w.get("data_powrotu") | data_pl }}</span></p></div>
+      {# Aktualny termin delegacji (po zmianie terminu zadania, S22IT1S0P2-41), obok pierwotny z wniosku #}
+      {% set termin_wniosku = (w.get("data_wyjazdu") | data_pl) ~ " – " ~ (w.get("data_powrotu") | data_pl) %}
+      {% set termin_aktualny = ((d.data_wyjazdu | data_pl) ~ " – " ~ (d.data_powrotu | data_pl)) if d.data_wyjazdu and d.data_powrotu else termin_wniosku %}
+      <div><small>Termin</small><p><span class="bez-lamania">{{ termin_aktualny }}</span>{% if termin_aktualny != termin_wniosku %}<br><small>we wniosku: {{ termin_wniosku }}</small>{% endif %}</p></div>
       <div><small>Podstawa</small><p>{{ w.get("podstawa_numer_rozkazu") or "–" }}{% if w.get("podstawa_data_rozkazu") %} z {{ w.get("podstawa_data_rozkazu") | data_pl }}{% endif %}</p></div>
       <div><small>Transport / nocleg</small><p>{{ w.get("srodek_transportu") or "–" }} · {{ "z noclegiem" if d.potrzeba_zakwaterowania else "bez noclegu" }}</p></div>
     </div>
