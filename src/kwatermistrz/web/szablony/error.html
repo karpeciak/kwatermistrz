@@ -1,0 +1,9 @@
+{% extends "baza.html" %}
+{% block tytul %}{{ tytul }}{% endblock %}
+{% block tresc %}
+<article aria-labelledby="tytul-bledu">
+  <h1 id="tytul-bledu">{{ tytul }}</h1>
+  <p role="alert">{{ komunikat }}</p>
+  <p><a href="/app/pulpit">Wróć do aplikacji</a></p>
+</article>
+{% endblock %}

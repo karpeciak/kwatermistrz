@@ -86,6 +86,36 @@ def test_cudzy_wniosek_jest_niedostepny(klient):
     assert klient.get("/app/wnioski/DEL-UI-2").status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("url", "status", "komunikat"),
+    [
+        ("/app/zolnierze/ZOL-001/przynaleznosc", 403, "Brak uprawnień do profilu przynależności"),
+        ("/app/zolnierze/NIE-MA/przynaleznosc", 404, "Nie znaleziono żołnierza NIE-MA"),
+    ],
+)
+def test_bledy_403_i_404_stron_aplikacji_sa_czytelnym_html(klient, url, status, komunikat):
+    zaloguj(klient, "ZOL-004")
+
+    odpowiedz = klient.get(url)
+
+    assert odpowiedz.status_code == status
+    assert odpowiedz.headers["content-type"].startswith("text/html")
+    assert komunikat in odpowiedz.text
+    assert 'href="/app/pulpit"' in odpowiedz.text
+    assert "Wróć do aplikacji" in odpowiedz.text
+    assert '{"detail"' not in odpowiedz.text
+
+
+def test_blad_api_nadal_jest_jsonem(klient):
+    zaloguj(klient, "ZOL-004")
+
+    odpowiedz = klient.get("/zolnierze/ZOL-001/przynaleznosc")
+
+    assert odpowiedz.status_code == 403
+    assert odpowiedz.headers["content-type"].startswith("application/json")
+    assert odpowiedz.json() == {"detail": "Brak uprawnień do profilu przynależności"}
+
+
 def test_delegowany_dodaje_dokument_na_stronie_rozliczenia(klient):
     with sesja() as s:
         s.add(
