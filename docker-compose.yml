@@ -1,7 +1,7 @@
 x-app: &app
   build: .
   image: kwatermistrz:dev
-  environment:
+  environment: &app-env
     DATABASE_URL: postgresql+psycopg://kwatermistrz:kwatermistrz@postgres:5432/kwatermistrz
     AMQP_URL: amqp://guest:guest@rabbitmq:5672/
   restart: unless-stopped
@@ -35,6 +35,11 @@ services:
 
   api:
     <<: *app
+    environment:
+      <<: *app-env
+      KLUCZ_API_TRANSPORTU: ${KLUCZ_API_TRANSPORTU:-}
+      KLUCZ_API_ZAKWATEROWANIA: ${KLUCZ_API_ZAKWATEROWANIA:-}
+      KLUCZ_API_ORGANIZATORA: ${KLUCZ_API_ORGANIZATORA:-}
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
