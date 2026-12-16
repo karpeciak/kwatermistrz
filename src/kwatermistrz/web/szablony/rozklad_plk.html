@@ -28,10 +28,11 @@
     <label>Stacja docelowa<input name="dokad" maxlength="80" required value="{{ kryteria.dokad }}"></label>
   </div>
   <div class="grid">
-    <label>Data wyjazdu<input type="date" name="data" required value="{{ kryteria.data.isoformat() }}" min="{{ d.data_wyjazdu.isoformat() }}" max="{{ d.data_powrotu.isoformat() }}"></label>
+    <label>Data wyjazdu<input type="date" name="data" required value="{{ kryteria.data.isoformat() }}"></label>
     <label>Odjazd nie wcześniej niż <small>(opcjonalnie)</small><input type="time" name="od_godziny" value="{{ kryteria.od_godziny.strftime('%H:%M') if kryteria.od_godziny else '' }}"></label>
   </div>
-  <p><small>Stacje i datę zaproponowano na podstawie miejscowości jednostki, miejsca przedsięwzięcia i terminu delegacji.
+  <p><small>Zamiast nazwy miasta możesz wpisać konkretną stację, np. „Warszawa Centralna”. Przy nazwie miasta trasa kończy się na ostatniej stacji w tym mieście, więc czas przejazdu może wyjść dłuższy.</small></p>
+  <p><small>Stacje i datę zaproponowano na podstawie miejscowości jednostki, miejsca przedsięwzięcia i terminu delegacji. Przejazd może wypaść poza terminem delegacji, np. dzień wcześniej.
     Propozycja dla kierunku: <a href="?kierunek=Tam">tam</a> · <a href="?kierunek=Powrót">powrót</a>.</small></p>
   <button type="submit">Szukaj połączeń</button>
 </form>
@@ -39,7 +40,7 @@
 {% if wynik %}
 <section aria-labelledby="wyniki-rozkladu">
   <h3 id="wyniki-rozkladu">{{ kryteria.kierunek }}: {{ kryteria.skad }} → {{ kryteria.dokad }}, {{ kryteria.data.strftime('%d.%m.%Y') }}</h3>
-  {% if wynik.termin_rozpoczecia %}<p>Rozpoczęcie przedsięwzięcia: {{ wynik.termin_rozpoczecia.strftime('%d.%m.%Y %H:%M') }}</p>{% endif %}
+  <p>Warunek dodania: {{ 'przyjazd' if kryteria.kierunek == 'Tam' else 'odjazd' }} nie {{ wynik.granica.opis }}.</p>
   {% if not wynik.polaczenia %}
   <section class="komunikat ostrzezenie" role="status">
     <strong>Brak połączeń dla podanych kryteriów</strong>
@@ -56,9 +57,14 @@
       <span class="wariant-naglowek"><strong>{{ p.numer_pociagu }}{% if p.nazwa %} „{{ p.nazwa }}”{% endif %}</strong><span>{{ p.przewoznik }}</span></span>
       <span>{{ p.odjazd.strftime('%H:%M') }} {{ p.stacja_odjazdu }}{% if p.peron %} (peron {{ p.peron }}){% endif %} → {{ p.przyjazd.strftime('%H:%M') }} {{ p.stacja_przyjazdu }}</span>
       <small>{{ p.czas_min // 60 }} h {{ '%02d' | format(p.czas_min % 60) }} min · bez przesiadek{% if p.przyjazd.date() != p.odjazd.date() %} · przyjazd {{ p.przyjazd.strftime('%d.%m.%Y') }}{% endif %}</small>
-      {% if p.zgodny_z_terminem == true %}<small class="etykieta">Zdąży na rozpoczęcie przedsięwzięcia</small>
-      {% elif p.zgodny_z_terminem == false %}<small class="blad">Przyjazd po rozpoczęciu przedsięwzięcia</small>{% endif %}
+      {% if p.powod_blokady %}<small class="blad">Nie można dodać: {{ p.powod_blokady }}</small>
+      {% elif kryteria.kierunek == 'Tam' %}<small class="etykieta">Zdąży na rozpoczęcie</small>
+      {% else %}<small class="etykieta">Odjazd po zakończeniu</small>{% endif %}
+      {% if p.poza_terminem_delegacji %}<small class="ostrzezenie">Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m.%Y') }}) – tej doby nie obejmie rozliczenie należności, dopóki termin delegacji nie zostanie zmieniony.</small>{% endif %}
     </div>
+    {% if p.powod_blokady %}
+    <p><button type="button" disabled title="{{ p.powod_blokady }}">Dodaj do delegacji</button></p>
+    {% else %}
     <details {% if dane_wyboru.get('id_kursu') == p.id_kursu %}open{% endif %}><summary>Dodaj do delegacji</summary>
       <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -77,6 +83,7 @@
         <button type="submit">Dodaj połączenie do delegacji</button>
       </form>
     </details>
+    {% endif %}
   </article>
   {% endfor %}
 </section>

@@ -456,7 +456,6 @@ def widok_rozkladu(
             wynik = wyszukaj_polaczenia(s, d, kryteria)
         except HTTPException as e:
             blad, niedostepny = blad or str(e.detail), e.status_code == 503
-    dni = [kryteria["data"] + timedelta(days=i) for i in (-1, 1)]
     odpowiedz = strona(
         request,
         s,
@@ -468,7 +467,8 @@ def widok_rozkladu(
         wynik=wynik,
         blad=blad,
         niedostepny=niedostepny,
-        inne_dni=[x for x in dni if d.data_wyjazdu <= x <= d.data_powrotu],
+        # Data przejazdu może wykraczać poza termin delegacji (przegląd PO) – bez przycinania do dat delegacji
+        inne_dni=[kryteria["data"] + timedelta(days=i) for i in (-1, 1)],
         moze_dodac_recznie=uzytkownik.id_zolnierza == d.id_zatwierdzajacego,
         dane_wyboru=dane_wyboru or {},
         klucz=str(uuid4()),
