@@ -81,3 +81,25 @@ def bez_zewnetrznego_api(monkeypatch):
     monkeypatch.setattr("kwatermistrz.miejscowosci.urlopen", zabronione)
     # S22IT1S0P2-229: testy i CI wyłącznie na atrapie API PKP PLK – bez sieci i bez klucza
     monkeypatch.setattr("kwatermistrz.rozklad_plk.urlopen", zabronione)
+    # S22IT1S0P2-239: współrzędne miejscowości z danych przykładowych zamiast Photon
+    monkeypatch.setattr("kwatermistrz.odleglosci.wspolrzedne_miejscowosci", atrapa_wspolrzednych)
+
+
+# Przybliżone współrzędne (szerokość, długość) miejscowości z danych przykładowych – atrapa Photon (S22IT1S0P2-239)
+WSPOLRZEDNE = {
+    "warszawa": (52.2297, 21.0122),
+    "toruń": (53.0138, 18.5984),
+    "zegrze": (52.4645, 21.0303),
+    "kraków": (50.0647, 19.945),
+    "bydgoszcz": (53.1235, 18.0084),
+    "gdańsk": (54.352, 18.6466),
+}
+
+
+def atrapa_wspolrzednych(nazwa: str) -> tuple[float, float]:
+    from kwatermistrz.miejscowosci import BladMiejscowosci
+
+    try:
+        return WSPOLRZEDNE[" ".join(nazwa.split()).casefold()]
+    except KeyError:
+        raise BladMiejscowosci(f"Usługa mapowa nie zna miejscowości „{nazwa}”.") from None
