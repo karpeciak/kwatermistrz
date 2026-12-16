@@ -152,6 +152,7 @@ def test_cudze_wnioski_sa_pomijane(klient, broker):
 
 def test_api_decyzja_zbiorcza(klient, broker):
     ids = dodaj_wnioski("470.00", "470.00")
+    zaloguj(klient, "ZOL-001")
 
     r = klient.post("/decyzje-zbiorcze", json={"id_osoby": "ZOL-001", "wnioski": ids, "decyzja": "Zgoda"})
     assert r.status_code == 202 and r.json()["przekazane"] == ids

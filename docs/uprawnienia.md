@@ -36,6 +36,7 @@ Uprawnienia mają dwa źródła:
 | Przynależność: podgląd | własna | bezpośredni podwładni | – | – | – | swoja jednostka |
 | Przynależność: zmiana jednostki | – | bezpośredni podwładni | – | – | – | – |
 | Role: nadanie i odebranie | – | – | – | – | tak, oprócz własnej | – |
+| Dokumentacja API | – | – | – | – | tak | – |
 | Zmiana własnego hasła | tak | – | – | – | – | – |
 | Konto: założenie nowemu żołnierzowi² | – | – | – | – | – | swoja jednostka |
 | Konto: reset hasła i wyłączenie³ | – | – | – | – | tak | – |
@@ -50,7 +51,21 @@ o przekazanej sprawie, a ekranu do odpowiedzi jeszcze nie ma.<br>
 - Niedozwolony ekran lub operacja: **403**. Cudza delegacja: **404**, żeby nie zdradzać, że istnieje.
 - Obie odmowy trafiają do tabeli `zdarzenie_bezpieczenstwa`: czas, użytkownik, adres IP, metoda i adres strony.
   Zapisuje się tam też każda zmiana roli. Ekran do przeglądania zdarzeń powstaje w S22IT1S0P2-194.
-- Część endpointów REST API nie wymaga jeszcze logowania. To zakres S22IT1S0P2-182.
+- Brak logowania: **401** w API, a w aplikacji przejście do strony logowania.
+
+## REST API (S22IT1S0P2-182)
+
+W API obowiązuje ta sama macierz co na ekranach.
+
+- **Każdy endpoint wymaga sesji** z `/app/logowanie`. Wyjątki: `/health` oraz integracje dostawców, które podają klucz
+  w nagłówku `X-API-Key` (odwołanie przejazdu, zmiana terminu zadania, zmiany usług).
+- **Zapis** wymaga też nagłówka `X-CSRF-Token` z wartością pola `csrf` z dowolnego formularza aplikacji.
+- **Identyfikator osoby** w żądaniu (`id_zolnierza`, `id_osoby`) musi być identyfikatorem zalogowanego. Inny daje 403.
+- **Wniosek** czyta delegowany i osoba, do której trafił do decyzji. **Rozliczenie** czyta delegowany, a po przekazaniu
+  także księgowy tej samej jednostki.
+- **Dokumentacja API** (`/docs`, `/openapi.json`) jest tylko dla administratora.
+
+Nowy endpoint bez ochrony wykryje `tests/test_dostep_api.py`, który sprawdza każdą ścieżkę z dokumentacji API.
 
 ## Nadanie roli
 

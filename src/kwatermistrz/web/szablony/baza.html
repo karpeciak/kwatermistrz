@@ -49,8 +49,8 @@
     {% block tresc %}{% endblock %}
   </main>
   <footer class="container">
-    <small>Projekt S22IT1S0P2 · dane fikcyjne ·
-      <a href="/docs">API</a></small>
+    <small>Projekt S22IT1S0P2 · dane fikcyjne{% if uzytkownik and moze(uzytkownik, "api.dokumentacja") %} ·
+      <a href="/docs">API</a>{% endif %}</small>
   </footer>
 </body>
 </html>

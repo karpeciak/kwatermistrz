@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
@@ -28,7 +29,7 @@ from ..db import migruj, sesja
 from ..messaging import Broker
 from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
-from ..uprawnienia import OdmowaDostepu
+from ..uprawnienia import OdmowaDostepu, Operacja, wymagaj
 from ..web import jednostki as web_jednostki
 from ..web import limity as web_limity
 from ..web import przedsiewziecia as web_przedsiewziecia
@@ -71,7 +72,10 @@ async def lifespan(app: FastAPI):
         await broker.zamknij()
 
 
-app = FastAPI(title="Kwatermistrz API", version=__version__, lifespan=lifespan)
+# S22IT1S0P2-182: publicznych stron /docs, /redoc i /openapi.json nie ma – patrz „dokumentacja API” niżej
+app = FastAPI(
+    title="Kwatermistrz API", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+)
 
 
 def zapisz_odmowe(request: Request, exc: OdmowaDostepu) -> None:
@@ -94,7 +98,7 @@ def zapisz_odmowe(request: Request, exc: OdmowaDostepu) -> None:
 async def blad_http(request: Request, exc: StarletteHTTPException):
     if isinstance(exc, OdmowaDostepu):
         await run_in_threadpool(zapisz_odmowe, request, exc)
-    if request.url.path.startswith("/app/") and exc.status_code in {403, 404}:
+    if request.url.path.startswith(("/app/", "/docs")) and exc.status_code in {403, 404}:
         tytul = "Brak dostępu" if exc.status_code == 403 else "Nie znaleziono strony"
         return strony.szablony.TemplateResponse(
             request=request,
@@ -135,6 +139,23 @@ app.mount("/statyczne", StaticFiles(directory=strony.KATALOG / "statyczne"), nam
 @app.get("/", include_in_schema=False)
 def strona_glowna():
     return RedirectResponse("/app", status_code=303)
+
+
+# ---------------------------------------------------------------- dokumentacja API tylko dla administratora (-182)
+
+
+def czytelnik_dokumentacji(uzytkownik: Zolnierz = Depends(strony.biezacy_uzytkownik)) -> None:
+    wymagaj(uzytkownik, Operacja.DOKUMENTACJA_API, komunikat="Dokumentację API ogląda administrator")
+
+
+@app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(czytelnik_dokumentacji)])
+def schemat_api() -> dict:
+    return app.openapi()
+
+
+@app.get("/docs", include_in_schema=False, dependencies=[Depends(czytelnik_dokumentacji)])
+def dokumentacja_api():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=app.title)
 
 
 @app.get("/health", tags=["System"])
