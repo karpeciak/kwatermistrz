@@ -5,7 +5,7 @@ standardowo porównujemy koszt, bezpieczeństwo, przesiadki, punktualność i cz
 Brak godziny zakończenia zajęć w modelu wymaga ręcznej kontroli czasu powrotu.
 """
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
 from unicodedata import normalize
@@ -91,6 +91,33 @@ class WariantPodrozyIn(BaseModel):
     @property
     def id_polaczenia(self) -> str:
         return "M-" + self.klucz.hex[:18]
+
+
+class WariantRozkladuIn(WariantPodrozyIn):
+    """Połączenie z rozkładu PKP PLK (S22IT1S0P2-229) – dane kursu z rozkładu, cenę podaje delegowany."""
+
+    zrodlo_rozkladu: Literal["PKP PLK"]
+    numer_kursu: str = Field(min_length=1, max_length=40)
+    data_przejazdu: date
+    skad: str = Field(min_length=2, max_length=100)
+    dokad: str = Field(min_length=2, max_length=100)
+
+    @model_validator(mode="after")
+    def tylko_kolej(self):
+        if self.srodek_transportu != "kolej" or self.liczba_przesiadek != 0:
+            raise ValueError("Połączenie z rozkładu PKP PLK to bezpośredni przejazd koleją")
+        return self
+
+
+def wariant_z_komunikatu(dane: dict) -> WariantPodrozyIn:
+    pola = {k: v for k, v in dane.items() if k != "id_osoby"}
+    return (WariantRozkladuIn if "zrodlo_rozkladu" in pola else WariantPodrozyIn).model_validate(pola)
+
+
+def sprawdz_date_przejazdu(d: Delegacja, data_przejazdu: date) -> None:
+    """Przejazd z rozkładu mieści się w terminie delegacji (rozliczenie liczy należności z tych dat)."""
+    if not d.data_wyjazdu or not d.data_powrotu or not d.data_wyjazdu <= data_przejazdu <= d.data_powrotu:
+        raise BladPodrozy("Data przejazdu musi mieścić się w terminie delegacji")
 
 
 def trasa_delegacji(s: Session, d: Delegacja) -> tuple[str, str]:
