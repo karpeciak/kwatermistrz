@@ -60,7 +60,7 @@
       {% if p.powod_blokady %}<small class="blad">Nie można dodać: {{ p.powod_blokady }}</small>
       {% elif kryteria.kierunek == 'Tam' %}<small class="etykieta">Zdąży na rozpoczęcie</small>
       {% else %}<small class="etykieta">Odjazd po zakończeniu</small>{% endif %}
-      {% if p.poza_terminem_delegacji %}<small class="ostrzezenie">Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m.%Y') }}) – tej doby nie obejmie rozliczenie należności, dopóki termin delegacji nie zostanie zmieniony.</small>{% endif %}
+      {% if p.poza_terminem_delegacji %}<small>Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m.%Y') }}) – ta doba zostanie uwzględniona w rozliczeniu, bo czas podróży liczymy z godzin wybranych przejazdów.</small>{% endif %}
     </div>
     {% if p.powod_blokady %}
     <p><button type="button" disabled title="{{ p.powod_blokady }}">Dodaj do delegacji</button></p>
