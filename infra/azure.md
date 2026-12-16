@@ -142,6 +142,13 @@ az containerapp secret list -g kwatermistrz-rg -n kw-api --query "[].name" -o ts
   Po sprincie albo przy podejrzeniu wycieku wygeneruj key2 ponownie
   (`az cognitiveservices account keys regenerate -g kwatermistrz-rg -n kwatermistrz --key-name key2`) i roześlij
   nowy. Wymiana key1 wymaga potem `ustaw-klucz.ps1` dla `kw-api` i `kw-agenci`.
+- **Włączenie warstwy AI agentów** (S22IT1S0P2-198) – zwykła zmienna, nie sekret; `false` wyłącza model
+  bez usuwania klucza (agenci wracają do reguł):
+  ```powershell
+  az containerapp update -g kwatermistrz-rg -n kw-agenci --set-env-vars WLACZ_AI=true
+  az containerapp update -g kwatermistrz-rg -n kw-api --set-env-vars WLACZ_AI=true
+  ```
+  Sprawdzenie: `/health` zwraca `"ai": "włączona"`, a log `kw-agenci` przy starcie – „Warstwa AI: gotowa (model …)”.
 - **Koszty:** `gpt-4.1-mini` kosztuje ułamki centa za zapytanie; budżet `kwatermistrz-ai-budzet` (10 USD) wysyła
   maile. Limit 10 tys. tokenów/min chroni przed nagłym wzrostem – przy błędach `429` można go podnieść
   (pula dla subskrypcji to 200 tys.):

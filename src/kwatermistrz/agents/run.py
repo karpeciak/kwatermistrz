@@ -9,6 +9,7 @@ import logging
 import os
 import sys
 
+from ..ai import sprawdz_polaczenie
 from ..config import settings
 from ..messaging import Broker
 from . import AGENCI
@@ -17,6 +18,9 @@ log = logging.getLogger("kwatermistrz.agents")
 
 
 async def uruchom(nazwy: list[str]) -> None:
+    # S22IT1S0P2-198: sprawdzenie gotowości warstwy AI – awaria modelu nie blokuje startu agentów
+    gotowa, opis = await asyncio.to_thread(sprawdz_polaczenie)
+    (log.info if gotowa else log.warning)("Warstwa AI: %s", opis)
     broker = Broker(settings.amqp_url, settings.exchange)
     await broker.polacz()
     zadania = []
