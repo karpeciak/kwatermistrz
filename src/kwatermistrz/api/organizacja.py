@@ -65,6 +65,7 @@ from ..agents.zmiana_w_podrozy import (
 )
 from ..audit import zapisz_operacje
 from ..db import teraz
+from ..koszty_przejazdu import przelicz_koszty
 from ..messaging import Broker, Komunikat, Typ
 from ..models import (
     ObiektZakwaterowania,
@@ -199,7 +200,7 @@ class PolaczenieKolejoweIn(BaseModel):
     dokad: str = Field(min_length=2, max_length=80)
     data: date
     id_kursu: str = Field(pattern=r"^\d{1,10}-\d{1,10}$")
-    koszt: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    # S22IT1S0P2-240: bez ceny biletu – koszt wylicza Agent Transportu z odległości trasy i stawki za km
     punktualnosc: Decimal = Field(DOMYSLNA_PUNKTUALNOSC, ge=0, le=100)
     ocena_bezpieczenstwa: int = Field(DOMYSLNA_OCENA_BEZPIECZENSTWA, ge=1, le=5)
 
@@ -308,15 +309,15 @@ async def przyjmij_polaczenie_kolejowe(
         srodek_transportu="kolej",
         godzina_odjazdu=p["odjazd"].time(),
         czas_min=p["czas_min"],
-        koszt=wybor.koszt,
         liczba_przesiadek=0,
         punktualnosc=wybor.punktualnosc,
         ocena_bezpieczenstwa=wybor.ocena_bezpieczenstwa,
         zrodlo=(
             f"Rozkład PKP PLK (Otwarte Dane Kolejowe): pociąg {opis_kursu}, "
             f"{p['stacja_odjazdu']} {p['odjazd']:%d.%m.%Y %H:%M} → {p['stacja_przyjazdu']} "
-            f"{p['przyjazd']:%d.%m.%Y %H:%M}, bez przesiadek. Cenę biletu, punktualność i ocenę bezpieczeństwa "
-            f"podał dodający. Bilet nie jest kupowany ani rezerwowany.{uwaga_terminu}"
+            f"{p['przyjazd']:%d.%m.%Y %H:%M}, bez przesiadek. Koszt wylicza system z odległości trasy i stawki "
+            f"za km; punktualność i ocenę bezpieczeństwa podał dodający. Bilet nie jest kupowany ani rezerwowany."
+            f"{uwaga_terminu}"
         )[:1000],
         zrodlo_rozkladu="PKP PLK",
         numer_kursu=p["numer_pociagu"][:40],
@@ -378,6 +379,14 @@ def aktualizuj_odleglosc(s: Session, id_delegacji: str, u: Zolnierz, km: int | N
     else:
         zmienione = ustaw_odleglosc_recznie(s, d, km, u.id_zolnierza)
         opis = f"Odległość {km} km wpisana ręcznie przez {u.id_zolnierza}, warianty: {zmienione}"
+    # S22IT1S0P2-240: nowa odległość = nowy koszt wariantów i ponowna rekomendacja
+    koszty = przelicz_koszty(s, d)
+    if koszty:
+        opis += "; koszt: " + "; ".join(koszty)
+        rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
+        for r in przejazdy_delegacji(s, d):
+            if r.status == StatusRezerwacji.PROPOZYCJA:
+                r.rekomendowany = r.id_przejazdu in rekomendowane
     zapisz_operacje(
         s,
         id_korelacji=f"COR-{d.id_delegacji}",
@@ -392,7 +401,11 @@ def aktualizuj_odleglosc(s: Session, id_delegacji: str, u: Zolnierz, km: int | N
         id_komunikatu=None,
     )
     s.commit()
-    return {"zmienione": zmienione, "warianty": [(r.id_przejazdu, r.odleglosc_km) for r in przejazdy_delegacji(s, d)]}
+    return {
+        "zmienione": zmienione,
+        "warianty": [(r.id_przejazdu, r.odleglosc_km) for r in przejazdy_delegacji(s, d)],
+        "koszty": [(r.id_przejazdu, r.koszt_indywidualny) for r in przejazdy_delegacji(s, d)],
+    }
 
 
 @router.post("/delegacje/{id_delegacji}/odleglosc")

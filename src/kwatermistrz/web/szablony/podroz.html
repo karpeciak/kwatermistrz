@@ -44,12 +44,12 @@
 <article class="wariant{% if w.spozniony %} wariant-niedostepny{% endif %}">
   <label class="wariant-wybor" for="przejazd-{{ w.id_przejazdu }}">
     <input id="przejazd-{{ w.id_przejazdu }}" type="radio" name="{{ pole }}" value="{{ w.id_przejazdu }}"
-      data-koszt="{{ w.koszt }}" data-przyjazd="{{ w.przyjazd.isoformat() }}"
+      data-koszt="{{ w.koszt if w.koszt is not none else '' }}" data-przyjazd="{{ w.przyjazd.isoformat() }}"
       data-odjazd="{{ w.data_przejazdu.isoformat() }}T{{ w.godzina_odjazdu.isoformat() }}"
       data-zgodny="{{ 'true' if w.zgodny_z_preferencja else 'false' }}" data-rekomendowany="{{ 'true' if w.rekomendowany else 'false' }}"
       {% if w.status == 'wybrana' or dane_wyboru.get(pole) == w.id_przejazdu | string %}checked{% endif %}
       {% if not moze_wybrac or rozstrzygniete or w.spozniony %}disabled{% endif %}>
-    <span class="wariant-opis"><span class="wariant-naglowek"><strong>{{ w.przewoznik }}</strong><strong>{{ w.koszt | kwota }}</strong></span>
+    <span class="wariant-opis"><span class="wariant-naglowek"><strong>{{ w.przewoznik }}</strong><strong>{% if w.koszt is not none %}{{ w.koszt | kwota }}{% else %}koszt do uzupełnienia{% endif %}</strong></span>
       <span>{{ w.godzina_odjazdu.strftime('%H:%M') }} → {{ w.przyjazd.strftime('%H:%M') }} · {{ w.czas_min }} min · {{ srodki_transportu.get(w.srodek_transportu, w.srodek_transportu) }} · {% if w.odleglosc_km %}≈ {{ w.odleglosc_km }} km{% else %}odległość do uzupełnienia{% endif %}</span>
       <small>{{ w.data_przejazdu.strftime('%d.%m.%Y') }} → {{ w.przyjazd.strftime('%d.%m.%Y') }}</small>
       {% if w.status == 'wybrana' %}<small class="etykieta">Wybrany przejazd</small>
@@ -63,6 +63,7 @@
     {% if w.rekomendowany %}<p>{{ w.podstawa_rekomendacji }}</p>{% endif %}
     <p>{{ w.uzasadnienie }}</p>{% if w.zrodlo %}<small>{{ w.zrodlo }}</small>{% endif %}
     {% if w.odleglosc_km %}<p><small>Odległość {{ w.odleglosc_km }} km – {{ w.zrodlo_odleglosci }}.</small></p>{% endif %}
+    <p><small>Koszt: {{ w.opis_kosztu }}.</small></p>
   </details>
 </article>
 {% endmacro %}

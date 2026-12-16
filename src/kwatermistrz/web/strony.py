@@ -620,7 +620,6 @@ async def dodaj_z_rozkladu(
     sprawdz_csrf(request, formularz.get("csrf"))
     d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
     dane = {pole: str(formularz.get(pole, "")).strip() for pole in PolaczenieKolejoweIn.model_fields}
-    dane["koszt"] = dane["koszt"].replace(",", ".")
     try:
         kryteria = _kryteria_z_formularza(s, d, dane)
     except HTTPException as e:
@@ -632,7 +631,6 @@ async def dodaj_z_rozkladu(
     except ValidationError as e:
         loc = e.errors()[0]["loc"]
         etykiety = {
-            "koszt": "cena biletu (nieujemna kwota, do dwóch miejsc po przecinku)",
             "punktualnosc": "punktualność (0–100%)",
             "ocena_bezpieczenstwa": "ocena bezpieczeństwa (1–5)",
             "klucz": "identyfikator formularza (odśwież stronę)",
