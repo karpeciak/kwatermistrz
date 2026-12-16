@@ -1,6 +1,6 @@
 # Role i uprawnienia (S22IT1S0P2-181)
 
-Macierz zatwierdzona przez PO w podzadaniu S22IT1S0P2-184. W kodzie wszystkie reguły są w
+Macierz ról × ekranów i operacji (podzadanie S22IT1S0P2-184). W kodzie wszystkie reguły są w
 [`src/kwatermistrz/uprawnienia.py`](../src/kwatermistrz/uprawnienia.py).
 
 Uprawnienia mają dwa źródła:
@@ -19,11 +19,12 @@ Uprawnienia mają dwa źródła:
 | Wniosek: podgląd i historia | własny | przypisane do niego | – | – | – | – |
 | Decyzja o wniosku, także zbiorcza | – | przypisane do niego | – | – | – | – |
 | Podróż: podgląd wariantów, wybór przejazdu | własna | przypisane do niego | – | – | – | – |
-| Podróż: dodanie wariantu lub kursu z rozkładu | – | przypisane do niego | – | – | – | – |
+| Podróż: dodanie kursu z rozkładu PKP PLK | własna | przypisane do niego | – | – | – | – |
+| Podróż: dodanie ręcznego wariantu (oferty) | – | przypisane do niego | – | – | – | – |
 | Nocleg: wybór i odrzucenie | własny | – | – | – | – | – |
 | Nocleg: zgoda na przekroczenie limitu | – | przypisane do niego | – | – | – | – |
 | Zmiana terminu zadania | – | przypisane do niego | – | – | – | – |
-| Nowy plan, zmiana w podróży, opóźnienie: odpowiedź | własne | – | – | – | – | – |
+| Nowy plan, zmiana w podróży, opóźnienie: odpowiedź | własne; po przekazaniu sprawy odpowiada dyżurny swojej jednostki¹ | – | – | – | – | – |
 | Rozliczenie: dane, dokumenty, akceptacja | własne | – | – | – | – | – |
 | Rozliczenie: podgląd po przekazaniu do finansów | własne | – | – | swoja jednostka | – | – |
 | Przedsięwzięcia i jednostki: lista | tak | – | – | – | – | – |
@@ -36,6 +37,13 @@ Uprawnienia mają dwa źródła:
 | Przynależność: zmiana jednostki | – | bezpośredni podwładni | – | – | – | – |
 | Role: nadanie i odebranie | – | – | – | – | tak, oprócz własnej | – |
 | Zmiana własnego hasła | tak | – | – | – | – | – |
+| Konto: założenie nowemu żołnierzowi² | – | – | – | – | – | swoja jednostka |
+| Konto: reset hasła i wyłączenie³ | – | – | – | – | tak | – |
+
+¹ Osoba dyżurna to `jednostka.id_dyzurnego` (S22IT1S0P2-34), a nie rola systemowa. Dziś dostaje powiadomienie
+o przekazanej sprawie, a ekranu do odpowiedzi jeszcze nie ma.<br>
+² Osobna historyjka – na razie konta zakłada polecenie `kwatermistrz-konta startowe`.<br>
+³ Na razie bez ekranu: hasło resetuje polecenie `kwatermistrz-konta reset LOGIN`, a wyłączenia konta jeszcze w nim nie ma.
 
 ## Odmowa dostępu
 

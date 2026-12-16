@@ -51,7 +51,7 @@ class Zakres(StrEnum):
     SWOJA_JEDNOSTKA = "swoja jednostka"
 
 
-# Macierz zatwierdzona przez PO (S22IT1S0P2-184). Czego tu nie ma, tego rola nie daje.
+# Macierz ról (S22IT1S0P2-184), opis w docs/uprawnienia.md. Czego tu nie ma, tego rola nie daje.
 UPRAWNIENIA: dict[str, dict[Operacja, Zakres]] = {
     Rola.KWATERMISTRZ: {
         Operacja.JEDNOSTKI_REJESTRACJA: Zakres.WSZYSTKO,
