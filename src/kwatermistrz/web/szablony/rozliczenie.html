@@ -22,7 +22,7 @@
   {% set cz = czas_z_przejazdow %}
   {% if edycja %}
   {% if cz.wyjazd or cz.powrot %}
-  <p class="komunikat" role="status">Czas podróży uzupełniono z wybranych przejazdów – diety liczymy od odjazdu przejazdu Tam do przyjazdu przejazdu Powrót, także poza terminem delegacji. Popraw godzinę, jeśli przejazd się zmienił lub był opóźniony.<br>
+  <p class="komunikat" role="status">Czas podróży uzupełniono z wybranych przejazdów – diety liczymy od odjazdu przejazdu Tam do przyjazdu przejazdu Powrót, także poza terminem delegacji. Popraw godzinę, jeśli przejazd się zmienił lub był opóźniony; puste pole oznacza godzinę z przejazdu.<br>
     {% if cz.przejazd_tam %}<small>Tam: {{ cz.przejazd_tam }}</small><br>{% endif %}
     {% if cz.przejazd_powrot %}<small>Powrót: {{ cz.przejazd_powrot }}</small>{% endif %}</p>
   {% endif %}
@@ -30,11 +30,11 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="grid">
       <label for="faktyczny_wyjazd">Wyjazd – data i godzina *
-        <input id="faktyczny_wyjazd" name="faktyczny_wyjazd" type="datetime-local" required
+        <input id="faktyczny_wyjazd" name="faktyczny_wyjazd" type="datetime-local" {% if not cz.wyjazd %}required{% endif %}
                value="{{ r.faktyczny_wyjazd.strftime('%Y-%m-%dT%H:%M') if r and r.faktyczny_wyjazd else (cz.wyjazd.strftime('%Y-%m-%dT%H:%M') if cz.wyjazd else '') }}">
       </label>
       <label for="faktyczny_powrot">Powrót – data i godzina *
-        <input id="faktyczny_powrot" name="faktyczny_powrot" type="datetime-local" required
+        <input id="faktyczny_powrot" name="faktyczny_powrot" type="datetime-local" {% if not cz.powrot %}required{% endif %}
                value="{{ r.faktyczny_powrot.strftime('%Y-%m-%dT%H:%M') if r and r.faktyczny_powrot else (cz.powrot.strftime('%Y-%m-%dT%H:%M') if cz.powrot else '') }}">
       </label>
     </div>

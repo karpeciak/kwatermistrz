@@ -172,7 +172,8 @@ def czas_podrozy_z_przejazdow(s: Session, d: Delegacja) -> dict:
         .join(Polaczenie, Polaczenie.id_polaczenia == Przejazd.id_polaczenia)
         .where(Przejazd.id_delegacji == d.id_delegacji, Przejazd.status == StatusRezerwacji.WYBRANA)
     ).all():
-        odjazd = datetime.combine(r.data_przejazdu, pol.godzina_odjazdu)
+        # Z dokładnością do minuty – jak formularz rozliczenia (datetime-local); dane sprzed #55 mogą mieć sekundy
+        odjazd = datetime.combine(r.data_przejazdu, pol.godzina_odjazdu).replace(second=0, microsecond=0)
         przyjazd = odjazd + timedelta(minutes=pol.czas_min)
         kurs = " ".join(filter(None, (pol.przewoznik, r.numer_kursu)))
         if r.kierunek == "Tam" and (wynik["wyjazd"] is None or odjazd < wynik["wyjazd"]):
@@ -184,6 +185,10 @@ def czas_podrozy_z_przejazdow(s: Session, d: Delegacja) -> dict:
     return wynik
 
 
+def _do_minuty(moment: datetime) -> datetime:
+    return moment.replace(second=0, microsecond=0)
+
+
 def zrodlo_czasu_podrozy(czas: dict, wyjazd: datetime | None, powrot: datetime | None) -> str:
     """Skąd pochodzi zapisany czas podróży – do logu decyzji i weryfikacji (Agent Zgodności)."""
     czesci = []
@@ -191,7 +196,7 @@ def zrodlo_czasu_podrozy(czas: dict, wyjazd: datetime | None, powrot: datetime |
         ("wyjazd", wyjazd, czas["wyjazd"], czas["przejazd_tam"]),
         ("powrót", powrot, czas["powrot"], czas["przejazd_powrot"]),
     ):
-        if zapisany is not None and zapisany == z_przejazdu:
+        if zapisany is not None and z_przejazdu is not None and _do_minuty(zapisany) == _do_minuty(z_przejazdu):
             czesci.append(f"{nazwa} z wybranego przejazdu ({opis})")
         elif z_przejazdu is not None:
             czesci.append(f"{nazwa} podał delegowany (przejazd: {z_przejazdu:%d.%m.%Y %H:%M})")

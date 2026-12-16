@@ -87,7 +87,9 @@ def _moment(dzien_kursu: date, przesuniecie, czas) -> datetime | None:
     delta = _czas(czas)
     if delta is None:
         return None
-    return datetime.combine(dzien_kursu, time()) + timedelta(days=int(przesuniecie or 0)) + delta
+    moment = datetime.combine(dzien_kursu, time()) + timedelta(days=int(przesuniecie or 0)) + delta
+    # Rozkład podaje też sekundy (np. 05:15:30) – formularze i rozliczenie działają z dokładnością do minuty
+    return moment.replace(second=0, microsecond=0)
 
 
 def _data(wartosc) -> date | None:
