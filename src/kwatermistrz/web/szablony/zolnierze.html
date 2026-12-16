@@ -9,7 +9,7 @@
 <p class="komunikat" role="status">Żołnierz został zarejestrowany.</p>
 {% endif %}
 
-{% if uzytkownik.rola == "ewidencja_osobowa" %}
+{% if moze(uzytkownik, "zolnierze.rejestracja") %}
 <article>
   <h3>Zarejestruj żołnierza</h3>
   {% if blad %}
@@ -86,7 +86,7 @@
       <tr>
         <td>{{ zolnierz.id_zolnierza }}</td>
         <td>{{ zolnierz.stopien }}</td>
-        <td>{{ zolnierz.imie_nazwisko }}</td>
+        <td>{% if moze(uzytkownik, "przynaleznosc.podglad") %}<a href="/app/zolnierze/{{ zolnierz.id_zolnierza }}/przynaleznosc">{{ zolnierz.imie_nazwisko }}</a>{% else %}{{ zolnierz.imie_nazwisko }}{% endif %}</td>
         <td>{{ zolnierz.id_jednostki }}</td>
       </tr>
       {% endfor %}

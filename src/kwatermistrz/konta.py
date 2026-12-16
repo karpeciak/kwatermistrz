@@ -9,6 +9,7 @@ Polecenie administracyjne (lokalnie albo w kontenerze `kw-api` przez `az contain
 
     kwatermistrz-konta startowe        # konta dla żołnierzy, którzy ich nie mają
     kwatermistrz-konta reset ZOL-003   # nowe hasło startowe dla wskazanych kont
+    kwatermistrz-konta rola ZOL-001 administrator   # pierwszy administrator (S22IT1S0P2-181); `brak` odbiera rolę
 """
 
 import argparse
@@ -23,6 +24,8 @@ from sqlalchemy.orm import Session
 
 from .db import teraz
 from .models import Konto, Zolnierz
+from .role import nazwa_roli, zmien_role
+from .uprawnienia import Rola
 
 DLUGOSC_HASLA_STARTOWEGO = 16
 MIN_DLUGOSC_HASLA = 12
@@ -119,6 +122,15 @@ def resetuj_hasla(s: Session, loginy: list[str], id_tworzacego: str | None = Non
     return wynik
 
 
+def ustaw_role(s: Session, login: str, rola: str, id_operatora: str | None = None) -> str:
+    konto = s.scalar(select(Konto).where(Konto.login == login))
+    z = s.get(Zolnierz, konto.id_zolnierza if konto else login)
+    if z is None:
+        raise ValueError(f"Nie ma żołnierza ani konta {login}")
+    zmien_role(s, z, None if rola == "brak" else rola, id_operatora=id_operatora)
+    return f"{z.id_zolnierza} {z.stopien} {z.imie_nazwisko} – rola: {nazwa_roli(z.rola)}"
+
+
 def _wypisz(hasla: list[HasloStartowe]) -> None:
     if not hasla:
         print("Brak nowych kont – wszyscy żołnierze mają już konto. Użyj `reset LOGIN`, aby nadać nowe hasło.")
@@ -139,12 +151,18 @@ def main(argv: list[str] | None = None) -> int:
     pod.add_parser("startowe", help="załóż konta żołnierzom, którzy ich nie mają")
     reset = pod.add_parser("reset", help="nadaj nowe hasło startowe wskazanym kontom")
     reset.add_argument("loginy", nargs="+")
+    nadanie = pod.add_parser("rola", help="nadaj rolę, np. pierwszemu administratorowi (S22IT1S0P2-181)")
+    nadanie.add_argument("login")
+    nadanie.add_argument("rola", choices=[*Rola, "brak"])
     parser.add_argument("--operator", help="identyfikator osoby zakładającej konta (do audytu)")
     arg = parser.parse_args(argv)
 
     migruj()  # tabela kont istnieje także wtedy, gdy API jeszcze nie wystartowało po wdrożeniu
     try:
         with sesja() as s:
+            if arg.polecenie == "rola":
+                print(ustaw_role(s, arg.login, arg.rola, arg.operator))
+                return 0
             if arg.polecenie == "startowe":
                 hasla = zaloz_konta_startowe(s, arg.operator)
             else:

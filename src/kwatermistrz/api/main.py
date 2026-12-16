@@ -8,6 +8,7 @@
 | rozliczenia.py   | S22IT1S0P2-36, -20, -43   |
 """
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -15,7 +16,9 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__
@@ -24,10 +27,14 @@ from ..db import migruj, sesja
 from ..messaging import Broker
 from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
+from ..uprawnienia import OdmowaDostepu
 from ..web import jednostki as web_jednostki
 from ..web import limity as web_limity
 from ..web import przedsiewziecia as web_przedsiewziecia
+from ..web import role as web_role
+from ..web import rozliczenia as web_rozliczenia
 from ..web import strony, wyjazd
+from ..zdarzenia import ODMOWA_DOSTEPU, adres_ip, zapisz_zdarzenie
 from . import (
     jednostki,
     limity,
@@ -41,7 +48,9 @@ from . import (
     zolnierze,
 )
 from .schemas import ZolnierzOut
-from .zaleznosci import get_broker, get_sesja, uzytkownik_sesji
+from .zaleznosci import get_broker, get_sesja, konto_sesji, uzytkownik_sesji
+
+log = logging.getLogger(__name__)
 
 __all__ = ["app", "get_broker", "get_sesja"]
 
@@ -64,8 +73,26 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Kwatermistrz API", version=__version__, lifespan=lifespan)
 
 
+def zapisz_odmowe(request: Request, exc: OdmowaDostepu) -> None:
+    """Zdarzenie bezpieczeństwa (S22IT1S0P2-181) we własnej transakcji – odpowiedź nie zależy od zapisu."""
+    try:
+        with sesja() as s:
+            konto = konto_sesji(request, s)
+            zapisz_zdarzenie(
+                s,
+                ODMOWA_DOSTEPU,
+                id_uzytkownika=konto.id_zolnierza if konto else None,
+                szczegoly=f"{exc.status_code} {request.method} {request.url.path}: {exc.detail}",
+                ip=adres_ip(request),
+            )
+    except SQLAlchemyError:
+        log.exception("Nie zapisano zdarzenia odmowy dostępu")
+
+
 @app.exception_handler(StarletteHTTPException)
 async def blad_http(request: Request, exc: StarletteHTTPException):
+    if isinstance(exc, OdmowaDostepu):
+        await run_in_threadpool(zapisz_odmowe, request, exc)
     if request.url.path.startswith("/app/") and exc.status_code in {403, 404}:
         tytul = "Brak dostępu" if exc.status_code == 403 else "Nie znaleziono strony"
         return strony.szablony.TemplateResponse(
@@ -99,6 +126,8 @@ app.include_router(wyjazd.router)  # S22IT1S0P2-45, -99
 app.include_router(web_jednostki.router)
 app.include_router(web_limity.router)
 app.include_router(web_przedsiewziecia.router)
+app.include_router(web_role.router)  # S22IT1S0P2-181
+app.include_router(web_rozliczenia.router)  # S22IT1S0P2-181
 app.mount("/statyczne", StaticFiles(directory=strony.KATALOG / "statyczne"), name="statyczne")
 
 

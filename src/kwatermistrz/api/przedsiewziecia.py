@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from ..db import teraz_lokalnie
 from ..models import Przedsiewziecie, Zolnierz
-from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
+from ..uprawnienia import BRAK_REJESTRACJI, Operacja, wymagaj
+from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji
 
 router = APIRouter(
     prefix="/przedsiewziecia",
@@ -48,7 +49,7 @@ class PrzedsiewziecieOut(PrzedsiewziecieDane):
 
 
 def wymagaj_operatora(operator: Zolnierz) -> None:
-    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
+    wymagaj(operator, Operacja.PRZEDSIEWZIECIA_REJESTRACJA, komunikat=BRAK_REJESTRACJI)
 
 
 def lista_przedsiewziec(s: Session) -> list[Przedsiewziecie]:

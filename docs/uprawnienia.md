@@ -1,0 +1,64 @@
+# Role i uprawnienia (S22IT1S0P2-181)
+
+Macierz zatwierdzona przez PO w podzadaniu S22IT1S0P2-184. W kodzie wszystkie reguły są w
+[`src/kwatermistrz/uprawnienia.py`](../src/kwatermistrz/uprawnienia.py).
+
+Uprawnienia mają dwa źródła:
+
+- **Powiązanie z delegacją lub osobą.** Każdy zalogowany jest delegowanym i ma dostęp do swoich delegacji.
+  Przełożony (albo zastępca po przekazaniu) ma dostęp do wniosków, które trafiły do niego do decyzji.
+- **Rola systemowa** (`Zolnierz.rola`) – najwyżej jedna. Nadaje ją administrator.
+
+## Macierz
+
+„–” oznacza, że rola nie daje nic ponad uprawnienia delegowanego.
+
+| Ekran i operacja | Delegowany (każdy) | Przełożony | Kwatermistrz | Księgowy | Administrator | Ewidencja osobowa |
+|---|---|---|---|---|---|---|
+| Wniosek: złożenie, wersja robocza | własny | – | – | – | – | – |
+| Wniosek: podgląd i historia | własny | przypisane do niego | – | – | – | – |
+| Decyzja o wniosku, także zbiorcza | – | przypisane do niego | – | – | – | – |
+| Podróż: podgląd wariantów, wybór przejazdu | własna | przypisane do niego | – | – | – | – |
+| Podróż: dodanie wariantu lub kursu z rozkładu | – | przypisane do niego | – | – | – | – |
+| Nocleg: wybór i odrzucenie | własny | – | – | – | – | – |
+| Nocleg: zgoda na przekroczenie limitu | – | przypisane do niego | – | – | – | – |
+| Zmiana terminu zadania | – | przypisane do niego | – | – | – | – |
+| Nowy plan, zmiana w podróży, opóźnienie: odpowiedź | własne | – | – | – | – | – |
+| Rozliczenie: dane, dokumenty, akceptacja | własne | – | – | – | – | – |
+| Rozliczenie: podgląd po przekazaniu do finansów | własne | – | – | swoja jednostka | – | – |
+| Przedsięwzięcia i jednostki: lista | tak | – | – | – | – | – |
+| Przedsięwzięcia i jednostki: rejestracja | – | – | tak | – | – | – |
+| Limity: podgląd | – | – | swoja jednostka | swoja jednostka | – | – |
+| Limity: dodanie | – | – | swoja jednostka | – | – | – |
+| Żołnierze: lista | swoja jednostka | – | – | – | wszystkie jednostki | – |
+| Żołnierze: rejestracja | – | – | – | – | – | swoja jednostka |
+| Przynależność: podgląd | własna | bezpośredni podwładni | – | – | – | swoja jednostka |
+| Przynależność: zmiana jednostki | – | bezpośredni podwładni | – | – | – | – |
+| Role: nadanie i odebranie | – | – | – | – | tak, oprócz własnej | – |
+| Zmiana własnego hasła | tak | – | – | – | – | – |
+
+## Odmowa dostępu
+
+- Niedozwolony ekran lub operacja: **403**. Cudza delegacja: **404**, żeby nie zdradzać, że istnieje.
+- Obie odmowy trafiają do tabeli `zdarzenie_bezpieczenstwa`: czas, użytkownik, adres IP, metoda i adres strony.
+  Zapisuje się tam też każda zmiana roli. Ekran do przeglądania zdarzeń powstaje w S22IT1S0P2-194.
+- Część endpointów REST API nie wymaga jeszcze logowania. To zakres S22IT1S0P2-182.
+
+## Nadanie roli
+
+Administrator robi to na ekranie **Role**. Zmiana działa od razu, bez ponownego logowania. Własnej roli nie można
+zmienić, więc w systemie zawsze zostaje administrator. Pierwszego wyznacza polecenie:
+
+```bash
+kwatermistrz-konta rola ZOL-001 administrator   # `brak` odbiera rolę
+```
+
+Konta testowe nowych ról: `DEMO-KSIEGOWY` i `DEMO-ADMIN`. Hasła startowe zakłada `kwatermistrz-konta startowe`.
+
+## Nowy ekran albo operacja
+
+1. Dopisz operację do `Operacja` i do macierzy `UPRAWNIENIA`.
+2. Wywołaj `wymagaj(uzytkownik, Operacja.…)` przed odczytem danych lub zapisem. Dla delegacji użyj `jest_delegowanym`
+   lub `jest_zatwierdzajacym` i zgłoś `OdmowaDostepu`, a nie zwykły `HTTPException`.
+3. W szablonie ukryj link lub przycisk przez `moze(uzytkownik, "…")`.
+4. Dopisz ekran do `tests/test_uprawnienia.py` i wiersz do tabeli wyżej.

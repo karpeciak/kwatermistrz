@@ -4,7 +4,7 @@
 <h1>Przedsięwzięcia służbowe</h1>
 {% if dodano %}<p class="komunikat" role="status">Przedsięwzięcie zostało zarejestrowane.</p>{% endif %}
 {% if blad %}<p class="bledy" role="alert">{{ blad }}</p>{% endif %}
-{% if uzytkownik.rola == "kwatermistrz" %}
+{% if moze(uzytkownik, "przedsiewziecia.rejestracja") %}
 <article>
 {% if podglad %}
   <h2>Sprawdź dane przed zapisaniem</h2>

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .db import teraz
 from .models import Delegacja, Jednostka, PrzynaleznoscJednostki, Zolnierz
+from .uprawnienia import OdmowaDostepu, Operacja, jest_przelozonym, moze_w_jednostce
 
 
 def historia_przynaleznosci(s: Session, id_zolnierza: str) -> list[PrzynaleznoscJednostki]:
@@ -66,10 +67,15 @@ def dostep_do_przynaleznosci(s: Session, id_zolnierza: str, operator: Zolnierz, 
     zolnierz = s.get(Zolnierz, id_zolnierza)
     if zolnierz is None:
         raise HTTPException(404, f"Nie znaleziono żołnierza {id_zolnierza}")
-    wlasny_profil = zolnierz.id_zolnierza == operator.id_zolnierza
-    bezposredni_podwladny = zolnierz.id_przelozonego == operator.id_zolnierza
-    if (zapis and not bezposredni_podwladny) or (not zapis and not (wlasny_profil or bezposredni_podwladny)):
-        raise HTTPException(403, "Brak uprawnień do profilu przynależności")
+    dozwolone = jest_przelozonym(operator, zolnierz) or (
+        not zapis
+        and (
+            zolnierz.id_zolnierza == operator.id_zolnierza
+            or moze_w_jednostce(operator, Operacja.PRZYNALEZNOSC_PODGLAD, zolnierz.id_jednostki)
+        )
+    )
+    if not dozwolone:
+        raise OdmowaDostepu(403, "Brak uprawnień do profilu przynależności")
     return zolnierz
 
 

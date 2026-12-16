@@ -24,7 +24,7 @@
 </div>
 {% endif %}
 
-{% if uzytkownik.rola == "kwatermistrz" %}
+{% if moze(uzytkownik, "jednostki.rejestracja") %}
 <article>
   <header>
     <h3>Dodaj nową jednostkę wojskową</h3>

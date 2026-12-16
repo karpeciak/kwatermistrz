@@ -91,6 +91,7 @@ from ..podroze import (
     zestawienie,
 )
 from ..rozklad_plk import ZRODLO, BladRozkladu, RozkladNiedostepny, szukaj_polaczen, znajdz_polaczenie
+from ..uprawnienia import OdmowaDostepu, jest_delegowanym
 from .integracje import uwierzytelnij_integracje, wymagaj_integracji
 from .zaleznosci import dostep_do_podrozy, get_broker, get_sesja, pobierz_delegacje, sprawdz_csrf, uzytkownik_sesji
 
@@ -111,8 +112,8 @@ async def przyjmij_wybor(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: WyborPodrozy, *, delegowany: bool = False
 ):
     d = dostep_do_podrozy(s, id_delegacji, u, zapis=not delegowany)
-    if delegowany and u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Ten ekran jest przeznaczony dla delegowanego")
+    if delegowany and not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Ten ekran jest przeznaczony dla delegowanego")
     try:
         sprawdz_decyzje(s, d, wybor)
     except BladPodrozy as e:
@@ -429,8 +430,8 @@ async def przyjmij_wybor_alternatywy(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: WyborAlternatywyIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Przejazd alternatywny wybiera delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Przejazd alternatywny wybiera delegowany")
     propozycje = przejazdy_alternatywne(s, d)
     if not propozycje:
         raise HTTPException(409, "Brak przejazdów alternatywnych oczekujących na wybór")
@@ -557,8 +558,8 @@ class WyborObiektuIn(BaseModel):
 
 async def przyjmij_wybor_obiektu(s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, id_obiektu: str) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Obiekt zakwaterowania wybiera delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Obiekt zakwaterowania wybiera delegowany")
     if d.status != Status.ZATWIERDZONY:
         raise HTTPException(409, "Zakwaterowanie wybiera się po zatwierdzeniu wniosku")
     if all(o.id_obiektu != id_obiektu for o in katalog_obiektow(s, d)):
@@ -603,7 +604,7 @@ async def przyjmij_decyzje_odstepstwa(
 ) -> dict:
     d = pobierz_delegacje(s, id_delegacji)
     if u.id_zolnierza != przelozony(s, d):
-        raise HTTPException(403, "O odstępstwie od limitu decyduje przełożony delegowanego")
+        raise OdmowaDostepu(403, "O odstępstwie od limitu decyduje przełożony delegowanego")
     if wniosek_o_odstepstwo(s, d) is None:
         raise HTTPException(409, "Brak wniosku o odstępstwo oczekującego na decyzję")
     await broker.publikuj(
@@ -743,8 +744,8 @@ async def przyjmij_decyzje_planu(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: DecyzjaPlanuIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "O nowym planie decyduje delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "O nowym planie decyduje delegowany")
     if oczekujaca_zmiana(s, d) is None:
         raise HTTPException(409, "Brak nowego planu oczekującego na decyzję")
     await broker.publikuj(
@@ -805,8 +806,8 @@ async def przyjmij_decyzje_oczekiwania(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: OczekiwanieIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "O oczekiwaniu na realizację zlecenia decyduje delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "O oczekiwaniu na realizację zlecenia decyduje delegowany")
     z = zlecenie_transportu(s, d)
     if z is None or z.status not in W_TOKU:
         raise HTTPException(409, "Brak opóźnionego zlecenia oczekującego na decyzję")
@@ -844,8 +845,8 @@ async def przyjmij_odrzucenie_zakwaterowania(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, przyczyna: str
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Propozycje zakwaterowania odrzuca delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Propozycje zakwaterowania odrzuca delegowany")
     if d.status != Status.ZATWIERDZONY or noclegi(s, d, *ZAJETE):
         raise HTTPException(409, "Zakwaterowanie zostało już wybrane")
     if not noclegi(s, d, StatusRezerwacji.PROPOZYCJA, StatusRezerwacji.WSTRZYMANA):
@@ -974,8 +975,8 @@ async def przyjmij_odpowiedz_na_zmiane(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, odpowiedz: OdpowiedzNaZmianeIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Na rozwiązanie zastępcze odpowiada delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Na rozwiązanie zastępcze odpowiada delegowany")
     z = next((x for x in zmiany_uslug(s, d) if x.id_zmiany == odpowiedz.id_zmiany), None)
     if z is None:
         raise HTTPException(404, "Nie znaleziono zmiany w podróży tej delegacji")

@@ -62,6 +62,7 @@ from ..models import (
 )
 from ..podroze import WyborPodrozy, zestawienie
 from ..stawki import LIMIT_NOCLEGOWY
+from ..uprawnienia import OdmowaDostepu, jest_delegowanym, jest_zatwierdzajacym
 from .strony import biezacy_uzytkownik, strona
 
 router = APIRouter(prefix="/app", include_in_schema=False, dependencies=[Depends(chron_formularze)])
@@ -99,8 +100,8 @@ KOMUNIKATY = {
 def delegacja_do_organizacji(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> Delegacja:
     """Delegacja delegowanego na etapie organizacji wyjazdu – inni użytkownicy jej nie widzą."""
     d = s.get(Delegacja, id_delegacji)
-    if d is None or d.id_zolnierza != uzytkownik.id_zolnierza:
-        raise HTTPException(404, "Nie znaleziono delegacji")
+    if d is None or not jest_delegowanym(uzytkownik, d):
+        raise OdmowaDostepu(404, "Nie znaleziono delegacji")
     if d.status not in ETAPY_ORGANIZACJI:
         raise HTTPException(409, "Wyjazd nie jest na etapie organizacji")
     return d
@@ -438,8 +439,8 @@ def przedsiewziecie_przelozonego(
 ) -> tuple[Delegacja, Przedsiewziecie]:
     """Termin zadania zmienia przełożony, który zatwierdził delegację – zamiast wywołania API organizatora."""
     d = s.get(Delegacja, id_delegacji)
-    if d is None or d.id_zatwierdzajacego != uzytkownik.id_zolnierza or d.id_zolnierza == uzytkownik.id_zolnierza:
-        raise HTTPException(404, "Nie znaleziono delegacji")
+    if d is None or not jest_zatwierdzajacym(uzytkownik, d) or jest_delegowanym(uzytkownik, d):
+        raise OdmowaDostepu(404, "Nie znaleziono delegacji")
     if d.status not in ETAPY_ORGANIZACJI:
         raise HTTPException(409, "Termin zadania można zmienić po zatwierdzeniu, przed rozpoczęciem podróży")
     p = s.get(Przedsiewziecie, d.id_przedsiewziecia) if d.id_przedsiewziecia else None
@@ -649,7 +650,7 @@ async def wybierz_obiekt_z_katalogu(
 def wniosek_dla_przelozonego(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> tuple[Delegacja, dict]:
     d = s.get(Delegacja, id_delegacji)
     if d is None or uzytkownik.id_zolnierza != przelozony(s, d):
-        raise HTTPException(404, "Nie znaleziono delegacji")
+        raise OdmowaDostepu(404, "Nie znaleziono delegacji")
     z = wniosek_o_odstepstwo(s, d)
     obiekt = s.get(ObiektZakwaterowania, z.id_obiektu) if z else None
     noce = max(1, (z.data_do - z.data_od).days) if z else 0

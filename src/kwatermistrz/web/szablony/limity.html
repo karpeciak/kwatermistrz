@@ -5,6 +5,7 @@
 <p><a href="/app/jednostki">Wróć do jednostek</a></p>
 {% if dodano %}<p role="status" class="komunikat">Zapisano limit finansowy.</p>{% endif %}
 {% if blad %}<p role="alert" class="bledy">{{ blad }}</p>{% endif %}
+{% if moze(uzytkownik, "limity.dodanie") %}
 <article>
   <h2>Nowy limit</h2>
   <form method="post" action="/app/jednostki/{{ jednostka.id_jednostki }}/limity">
@@ -15,6 +16,7 @@
     <button type="submit">Zapisz limit</button>
   </form>
 </article>
+{% endif %}
 <h2>Limity jednostki</h2>
 <table><thead><tr><th>Od</th><th>Do</th><th>Kwota</th></tr></thead><tbody>
 {% for limit in limity %}<tr><td>{{ limit.obowiazuje_od }}</td><td>{{ limit.obowiazuje_do }}</td><td>{{ "%.2f"|format(limit.kwota) }} zł</td></tr>

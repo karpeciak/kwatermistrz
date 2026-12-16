@@ -197,6 +197,7 @@ czy delegacja może przejść dalej. Lista komunikatów: `messaging.py` (`Typ`).
 | Zmiana | Plik |
 |---|---|
 | Logika agenta | `src/kwatermistrz/agents/<agent>.py` |
+| Uprawnienia ról, dostęp do ekranu | `src/kwatermistrz/uprawnienia.py` – opis w [docs/uprawnienia.md](docs/uprawnienia.md) |
 | Stawki, limity należności | `src/kwatermistrz/stawki.py` |
 | Nowa tabela lub kolumna | `src/kwatermistrz/models.py` + migracja (niżej) |
 | Nowy typ komunikatu | `src/kwatermistrz/messaging.py` (`Typ`) |

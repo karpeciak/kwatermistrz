@@ -106,6 +106,16 @@ from ..podroze import (
 )
 from ..przynaleznosc import dostep_do_przynaleznosci, historia_przynaleznosci, zmien_jednostke
 from ..sesje import CIASTECZKO, CZAS_SESJI, token_csrf, utworz_sesje
+from ..uprawnienia import (
+    OdmowaDostepu,
+    Operacja,
+    jest_delegowanym,
+    jest_przelozonym,
+    jest_zatwierdzajacym,
+    moze,
+    wymagaj_zatwierdzania,
+    zatwierdza_wnioski,
+)
 from ..walidacja import parsuj_date, waliduj_wniosek
 
 KATALOG = Path(__file__).parent
@@ -211,6 +221,7 @@ szablony.env.filters.update(
     czas_na_etapie=czas_na_etapie,
     osoba=osoba,
 )
+szablony.env.globals["moze"] = moze  # S22IT1S0P2-181: menu i przyciski według roli
 szablony.env.globals["slownik_statusow"] = SLOWNIK_STATUSOW
 
 
@@ -266,6 +277,7 @@ def liczba_do_zatwierdzenia(s: Session, uzytkownik: Zolnierz) -> int:
 def strona(request: Request, s: Session, szablon: str, uzytkownik: Zolnierz | None = None, **kontekst):
     kontekst.setdefault("srodki_transportu", SRODKI_TRANSPORTU)
     if uzytkownik is not None:
+        kontekst["zatwierdza"] = zatwierdza_wnioski(s, uzytkownik)
         kontekst["do_zatwierdzenia"] = liczba_do_zatwierdzenia(s, uzytkownik)
         kontekst["csrf"] = token_csrf(request.cookies.get(CIASTECZKO, ""), settings.session_secret.get_secret_value())
     return szablony.TemplateResponse(request, szablon, {"uzytkownik": uzytkownik, **kontekst})
@@ -416,7 +428,7 @@ def widok_podrozy(
         kryteria=KRYTERIA,
         przekazano=przekazano,
         rozstrzygniete=rozstrzygniete,
-        moze_wybrac=d.status == Status.ZATWIERDZONY and uzytkownik.id_zolnierza == d.id_zatwierdzajacego,
+        moze_wybrac=d.status == Status.ZATWIERDZONY and jest_zatwierdzajacym(uzytkownik, d),
         blad=blad,
         dane_oferty=dane_oferty or {"klucz": str(uuid4())},
         dane_wyboru=dane_wyboru or {},
@@ -538,7 +550,7 @@ def widok_rozkladu(
         niedostepny=niedostepny,
         # Data przejazdu może wykraczać poza termin delegacji (przegląd PO) – bez przycinania do dat delegacji
         inne_dni=[kryteria["data"] + timedelta(days=i) for i in (-1, 1)],
-        moze_dodac_recznie=uzytkownik.id_zolnierza == d.id_zatwierdzajacego,
+        moze_dodac_recznie=jest_zatwierdzajacym(uzytkownik, d),
         dane_wyboru=dane_wyboru or {},
         klucz=str(uuid4()),
         domyslna_punktualnosc=DOMYSLNA_PUNKTUALNOSC,
@@ -701,7 +713,7 @@ def _widok_przynaleznosci(
         historia=wpisy,
         jednostki=jednostki,
         podwladni=podwladni,
-        moze_zmieniac=profil.id_przelozonego == uzytkownik.id_zolnierza,
+        moze_zmieniac=jest_przelozonym(uzytkownik, profil),
         nazwy_jednostek={j.id_jednostki: j.nazwa for j in jednostki},
         komunikat=komunikat,
         blad=blad,
@@ -720,7 +732,9 @@ def _widok_zolnierzy(
     blad: str = "",
     status: int = 200,
 ):
-    zapytanie = select(Zolnierz).where(Zolnierz.id_jednostki == uzytkownik.id_jednostki).order_by(Zolnierz.id_zolnierza)
+    zapytanie = select(Zolnierz).order_by(Zolnierz.id_zolnierza)
+    if not moze(uzytkownik, Operacja.ZOLNIERZE_WSZYSTKIE_JEDNOSTKI):
+        zapytanie = zapytanie.where(Zolnierz.id_jednostki == uzytkownik.id_jednostki)
     zolnierze = s.scalars(zapytanie).all()
     jednostki = s.scalars(select(Jednostka).where(Jednostka.id_jednostki == uzytkownik.id_jednostki)).all()
     odpowiedz = strona(
@@ -1146,8 +1160,8 @@ OCZEKIWANIE_PO_ZMIANIE_TERMINU = {
 
 def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
     d = s.get(Delegacja, id_delegacji)
-    if d is None or uzytkownik.id_zolnierza not in (d.id_zolnierza, d.id_zatwierdzajacego):
-        raise HTTPException(404, "Nie znaleziono wniosku")
+    if d is None or not (jest_delegowanym(uzytkownik, d) or jest_zatwierdzajacym(uzytkownik, d)):
+        raise OdmowaDostepu(404, "Nie znaleziono wniosku")
     operacje = s.scalars(
         select(LogOperacji).where(LogOperacji.id_delegacji == id_delegacji).order_by(LogOperacji.id_operacji)
     ).all()
@@ -1295,8 +1309,8 @@ async def sprawdz_status_wniosku(
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
     d = s.get(Delegacja, id_delegacji)
-    if d is None or d.id_zolnierza != uzytkownik.id_zolnierza:
-        raise HTTPException(404, "Nie znaleziono wniosku")
+    if d is None or not jest_delegowanym(uzytkownik, d):
+        raise OdmowaDostepu(404, "Nie znaleziono wniosku")
 
     # Świadome odstępstwo wersji demonstracyjnej: proces web uruchamia Koordynatora bez kolejki RabbitMQ.
     koordynator = Koordynator(broker)
@@ -1341,12 +1355,17 @@ def stan_wniosku(
 def dane_rozliczenia(s: Session, id_delegacji: str, uzytkownik: Zolnierz, podglad: bool = False) -> dict:
     """`podglad=True` – sam odczyt: przekazane rozliczenie (delegacja „rozliczona”) też można obejrzeć (-43)."""
     d = s.get(Delegacja, id_delegacji)
-    if d is None or d.id_zolnierza != uzytkownik.id_zolnierza:
-        raise HTTPException(404, "Nie znaleziono delegacji")
+    if d is None or not jest_delegowanym(uzytkownik, d):
+        raise OdmowaDostepu(404, "Nie znaleziono delegacji")
     dozwolone = (Status.DO_ROZLICZENIA, Status.ROZLICZONY) if podglad else (Status.DO_ROZLICZENIA,)
     if d.status not in dozwolone:
         raise HTTPException(409, "Delegacja nie kwalifikuje się do rozliczenia")
-    rozliczenie = s.scalar(select(Rozliczenie).where(Rozliczenie.id_delegacji == id_delegacji))
+    return szczegoly_rozliczenia(s, d)
+
+
+def szczegoly_rozliczenia(s: Session, d: Delegacja) -> dict:
+    """Dane ekranu rozliczenia bez sprawdzania dostępu – robi to wywołujący."""
+    rozliczenie = s.scalar(select(Rozliczenie).where(Rozliczenie.id_delegacji == d.id_delegacji))
     dokumenty, korekty = [], []
     if rozliczenie is not None:
         dokumenty = s.scalars(
@@ -1607,6 +1626,7 @@ def przekazane_zastepcy(s: Session, id_przelozonego: str) -> list[Delegacja]:
 def do_zatwierdzenia(
     request: Request, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(biezacy_uzytkownik)
 ):
+    wymagaj_zatwierdzania(s, uzytkownik)
     return strona(request, s, "do_zatwierdzenia.html", uzytkownik, **dane_zatwierdzania(s, uzytkownik))
 
 
@@ -1620,6 +1640,7 @@ async def decyduj_zbiorczo(
     broker: Broker = Depends(get_broker),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
+    wymagaj_zatwierdzania(s, uzytkownik)
     wynik = await decyzja_zbiorcza(s, broker, uzytkownik, wnioski or [], decyzja, uzasadnienie)
     kontekst = dane_zatwierdzania(s, uzytkownik)
     return strona(request, s, "do_zatwierdzenia.html", uzytkownik, **kontekst, wynik=wynik)
@@ -1638,8 +1659,8 @@ async def decyduj(
     if decyzja not in ("Zgoda", "Odmowa", "Do uzupełnienia"):
         raise HTTPException(400, "Nieznana decyzja")
     d = s.get(Delegacja, id_delegacji)
-    if d is None or d.id_zatwierdzajacego != uzytkownik.id_zolnierza:
-        raise HTTPException(404, "Nie znaleziono wniosku")
+    if d is None or not jest_zatwierdzajacym(uzytkownik, d):
+        raise OdmowaDostepu(404, "Nie znaleziono wniosku")
     wnioskodawca = s.get(Zolnierz, d.id_zolnierza)
     if decyzja != "Zgoda" and not uzasadnienie.strip():
         return szablony.TemplateResponse(

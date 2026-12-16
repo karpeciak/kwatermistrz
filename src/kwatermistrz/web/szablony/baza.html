@@ -20,12 +20,14 @@
         <li><a href="/app/pulpit">Moje wnioski</a></li>
         <li><a href="/app/podroze">Podróże</a></li>
         <li><a href="/app/jednostki">Jednostki</a></li>
-        {% if uzytkownik.rola == "kwatermistrz" %}<li><a href="/app/jednostki/{{ uzytkownik.id_jednostki }}/limity">Limity</a></li>{% endif %}
+        {% if moze(uzytkownik, "limity.podglad") %}<li><a href="/app/jednostki/{{ uzytkownik.id_jednostki }}/limity">Limity</a></li>{% endif %}
         <li><a href="/app/przedsiewziecia">Przedsięwzięcia</a></li>
         <li><a href="/app/wnioski/nowy">Nowy wniosek</a></li>
         <li><a href="/app/zolnierze">Żołnierze</a></li>
         <li><a href="/app/zolnierze/{{ uzytkownik.id_zolnierza }}/przynaleznosc">Moja jednostka</a></li>
-        <li><a href="/app/do-zatwierdzenia">Do zatwierdzenia{% if do_zatwierdzenia %} <span class="licznik">{{ do_zatwierdzenia }}</span>{% endif %}</a></li>
+        {% if zatwierdza %}<li><a href="/app/do-zatwierdzenia">Do zatwierdzenia{% if do_zatwierdzenia %} <span class="licznik">{{ do_zatwierdzenia }}</span>{% endif %}</a></li>{% endif %}
+        {% if moze(uzytkownik, "rozliczenia.przekazane") %}<li><a href="/app/rozliczenia">Rozliczenia</a></li>{% endif %}
+        {% if moze(uzytkownik, "role.nadawanie") %}<li><a href="/app/role">Role</a></li>{% endif %}
         {% endif %}
         <li>
           <details class="dropdown">

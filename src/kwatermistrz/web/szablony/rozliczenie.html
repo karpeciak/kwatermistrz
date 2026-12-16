@@ -1,7 +1,12 @@
 {% extends "baza.html" %}
 {% block tytul %}Rozliczenie {{ d.id_delegacji }}{% endblock %}
 {% block tresc %}
+{% if delegowany %}
+<p><a href="/app/rozliczenia">← Rozliczenia przekazane do finansów</a></p>
+<p>{{ delegowany.stopien }} {{ delegowany.imie_nazwisko }} · delegacja {{ d.id_delegacji }}</p>
+{% else %}
 <p><a href="/app/wnioski/{{ d.id_delegacji }}">← Wniosek {{ d.id_delegacji }}</a></p>
+{% endif %}
 
 <div class="naglowek-strony">
   <h2>Rozliczenie delegacji</h2>
@@ -183,7 +188,7 @@
       <dt>Status rozliczenia</dt><dd><strong>{{ r.status }}</strong></dd>
       <dt>Kwota należności po weryfikacji</dt><dd>{{ r.kwota_naleznosci | kwota }}</dd>
       {% if r.data_przekazania %}<dt>Przekazano</dt><dd>{{ r.data_przekazania.strftime('%d.%m.%Y %H:%M') }}</dd>{% endif %}
-      {% if r.zastrzezenia %}<dt>Twoje zastrzeżenia</dt><dd>{{ r.zastrzezenia }}</dd>{% endif %}
+      {% if r.zastrzezenia %}<dt>{{ 'Zastrzeżenia delegowanego' if delegowany else 'Twoje zastrzeżenia' }}</dt><dd>{{ r.zastrzezenia }}</dd>{% endif %}
     </dl>
     {% if korekty %}
     <p class="komunikat ostrzezenie">Agent Zgodności poprawił wyliczenie ({{ korekty | length }}):</p>
