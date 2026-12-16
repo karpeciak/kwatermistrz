@@ -300,7 +300,6 @@ def wybor(**pola):
                 "dokad": "Toruń",
                 "data": "2026-12-07",
                 "id_kursu": "2026-102",
-                "koszt": "49.90",
             }
             | pola
         )
@@ -337,7 +336,7 @@ def test_delegowany_dodaje_polaczenie_jako_wariant_ze_zrodlem_plk(atrapa):
         assert (p.numer_kursu, p.data_przejazdu, p.koszt, p.srodek_transportu) == (
             "R 38100",
             DZIEN,
-            Decimal("49.90"),
+            Decimal("69.30"),  # S22IT1S0P2-240: 231 km × 0,30 zł/km (kolej regionalna), bez ceny od dodającego
             "kolej",
         )
         assert "Rozkład PKP PLK" in p.powod_zmiany and "Dodał: ZOL-003" in p.powod_zmiany
@@ -575,19 +574,21 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
             "dokad": "Toruń",
             "data": "2026-12-07",
             "id_kursu": "2026-102",
-            "koszt": "89,90",
             "punktualnosc": "85",
             "ocena_bezpieczenstwa": "5",
         },
     )
     assert odp.status_code == 303 and "/podroz?oferta=M-" in odp.headers["location"]
     with sesja() as s:
-        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")).koszt == Decimal("89.90")
+        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")).koszt == Decimal("69.30")
 
 
-def test_ekran_bez_ceny_pokazuje_blad_i_wyniki(klient, atrapa):
+def test_ekran_bez_pola_ceny_i_blad_punktualnosci_pokazuje_wyniki(klient, atrapa):
+    """S22IT1S0P2-240: delegowany nie podaje ceny biletu – koszt wylicza system z km i stawki."""
     ident = zatwierdzona_delegacja(klient.broker)
     zaloguj_z_csrf(klient, "ZOL-003")
+    strona = klient.get(f"/app/wnioski/{ident}/podroz/kolej", params={"kierunek": "Tam", "szukaj": "1"}).text
+    assert 'name="koszt"' not in strona and "Koszt wyliczy system z odległości trasy" in strona
     odp = klient.post(
         f"/app/wnioski/{ident}/podroz/kolej",
         data={
@@ -598,10 +599,10 @@ def test_ekran_bez_ceny_pokazuje_blad_i_wyniki(klient, atrapa):
             "dokad": "Toruń",
             "data": "2026-12-07",
             "id_kursu": "2026-102",
-            "koszt": "",
+            "punktualnosc": "150",
         },
     )
-    assert odp.status_code == 422 and "cena biletu" in odp.text and "IC 5310" in odp.text
+    assert odp.status_code == 422 and "punktualność (0–100%)" in odp.text and "IC 5310" in odp.text
 
 
 def test_ekran_niedostepnego_rozkladu_pozwala_ponowic(klient, monkeypatch):
