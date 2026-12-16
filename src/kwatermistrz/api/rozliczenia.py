@@ -12,6 +12,9 @@ Zrobione:
   `POST /delegacje/{id}/rozliczenie/akceptacja` – akceptacja albo zastrzeżenia → `Typ.AKCEPTACJA_ROZLICZENIA`.
 - S22IT1S0P2-20: `POST /delegacje/{id}/rozliczenie/dokumenty` przyjmuje dokumenty, odrzuca duplikaty oraz loguje
   odrzucenie.
+- S22IT1S0P2-242: czas podróży do należności z godzin wybranych przejazdów – brakujący `faktyczny_wyjazd`/`powrot`
+  w `POST /delegacje/{id}/rozliczenie` uzupełnia odjazd przejazdu Tam i przyjazd przejazdu Powrót; `GET` pokazuje
+  propozycję i źródło czasu podróży.
 """
 
 from dataclasses import dataclass
@@ -36,6 +39,7 @@ from ..models import (
     Status,
     StatusRozliczenia,
 )
+from ..podroze import czas_podrozy_z_przejazdow, zrodlo_czasu_podrozy
 from ..przynaleznosc import jednostka_delegacji
 from .zaleznosci import get_broker, get_sesja, pobierz_delegacje
 from .zatwierdzenia import koszt_delegacji
@@ -273,14 +277,15 @@ async def zatwierdz_wyliczenie(s: Session, broker: Broker, d: Delegacja) -> str 
 
 
 class PodrozIn(BaseModel):
-    faktyczny_wyjazd: datetime
-    faktyczny_powrot: datetime
+    # S22IT1S0P2-242: pominięty czas = odjazd wybranego przejazdu Tam / przyjazd wybranego przejazdu Powrót
+    faktyczny_wyjazd: datetime | None = None
+    faktyczny_powrot: datetime | None = None
     zapewnione_posilki: dict[Literal["śniadanie", "obiad", "kolacja"], int] = Field(default_factory=dict)
     bezplatne_zakwaterowanie: bool = False
 
     @model_validator(mode="after")
     def sprawdz(self) -> "PodrozIn":
-        if self.faktyczny_powrot <= self.faktyczny_wyjazd:
+        if self.faktyczny_wyjazd and self.faktyczny_powrot and self.faktyczny_powrot <= self.faktyczny_wyjazd:
             raise ValueError("powrót musi nastąpić po wyjeździe")
         if any(liczba < 0 for liczba in self.zapewnione_posilki.values()):
             raise ValueError("liczba posiłków nie może być ujemna")
@@ -306,7 +311,13 @@ async def przekaz_dane_rozliczenia(
     if not mozna_edytowac(rozliczenie_delegacji(s, d)):
         raise HTTPException(409, KOMUNIKAT_ZATWIERDZONE)
     posilki = dict(dane.zapewnione_posilki)
-    zapisz_podroz(s, d, dane.faktyczny_wyjazd, dane.faktyczny_powrot, posilki, dane.bezplatne_zakwaterowanie)
+    czas = czas_podrozy_z_przejazdow(s, d)
+    wyjazd, powrot = dane.faktyczny_wyjazd or czas["wyjazd"], dane.faktyczny_powrot or czas["powrot"]
+    if wyjazd is None or powrot is None:
+        raise HTTPException(422, "Brak wybranego przejazdu – podaj faktyczny czas wyjazdu i powrotu.")
+    if powrot <= wyjazd:
+        raise HTTPException(422, "Powrót musi nastąpić po wyjeździe.")
+    zapisz_podroz(s, d, wyjazd, powrot, posilki, dane.bezplatne_zakwaterowanie)
     await zlec_wyliczenie(s, broker, d)
     return {"przyjeto": True}
 
@@ -323,11 +334,14 @@ def zestawienie_rozliczenia(id_delegacji: str, s: Session = Depends(get_sesja)):
         .where(DokumentKosztowy.id_rozliczenia == rozliczenie.id_rozliczenia)
         .order_by(DokumentKosztowy.id_dokumentu)
     ).all()
+    czas = czas_podrozy_z_przejazdow(s, d)
     return {
         "id_delegacji": d.id_delegacji,
         "status": rozliczenie.status,
         "faktyczny_wyjazd": rozliczenie.faktyczny_wyjazd,
         "faktyczny_powrot": rozliczenie.faktyczny_powrot,
+        "czas_podrozy_z_przejazdow": czas,
+        "zrodlo_czasu_podrozy": zrodlo_czasu_podrozy(czas, rozliczenie.faktyczny_wyjazd, rozliczenie.faktyczny_powrot),
         "zapewnione_posilki": rozliczenie.zapewnione_posilki or {},
         "bezplatne_zakwaterowanie": rozliczenie.bezplatne_zakwaterowanie,
         "dokumenty": [

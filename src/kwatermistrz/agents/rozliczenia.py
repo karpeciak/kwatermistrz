@@ -30,6 +30,7 @@ from ..audit import Decyzja
 from ..limity_finansowe import budzet_i_wykorzystanie
 from ..messaging import Komunikat, Typ
 from ..models import DokumentKosztowy, Rozliczenie, StatusRozliczenia
+from ..podroze import czas_podrozy_z_przejazdow, zrodlo_czasu_podrozy
 from ..przynaleznosc import jednostka_delegacji
 from ..stawki import (
     DIETA_KRAJOWA,
@@ -167,6 +168,8 @@ class AgentRozliczen(Agent):
             f"dieta {w.dieta:.2f} zł, przejazd {w.zwrot_przejazdu:.2f} zł, nocleg {w.zwrot_noclegu:.2f} zł, "
             f"ryczałty {w.ryczalty:.2f} zł"
         )
+        # S22IT1S0P2-242: czas podróży z godzin wybranych przejazdów albo podany przez delegowanego
+        zrodlo = zrodlo_czasu_podrozy(czas_podrozy_z_przejazdow(s, d), r.faktyczny_wyjazd, r.faktyczny_powrot)
         ktx.opis = f"Należność {w.kwota_naleznosci:.2f} zł ({skladniki})"
         jednostka = jednostka_delegacji(s, d)
         if jednostka is not None:
@@ -186,7 +189,9 @@ class AgentRozliczen(Agent):
             Decyzja(
                 typ=TYP_DECYZJI,
                 wybrany_wariant=f"{w.kwota_naleznosci:.2f} zł",
-                uzasadnienie=skladniki + (f"; ponad limit: {'; '.join(ponad_limit)}" if ponad_limit else ""),
+                uzasadnienie=f"{skladniki}; czas podróży {r.faktyczny_wyjazd:%d.%m.%Y %H:%M}–"
+                f"{r.faktyczny_powrot:%d.%m.%Y %H:%M}: {zrodlo}"
+                + (f"; ponad limit: {'; '.join(ponad_limit)}" if ponad_limit else ""),
                 decyzja_finansowa=bool(ponad_limit),
             )
         )
