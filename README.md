@@ -10,7 +10,8 @@ do rozliczenia należności. Projekt zespołowy S22IT1S0P2 (WAT), Product Owner:
 | Zobaczyć działającą aplikację | https://kw-api.livelyflower-540bc67c.francecentral.azurecontainerapps.io/app |
 | Dokumentację API (interaktywną) | https://kw-api.livelyflower-540bc67c.francecentral.azurecontainerapps.io/docs |
 | **Zacząć pracę jako deweloper** – instalacja, pierwsze uruchomienie, gałęzie, pull requesty, migracje bazy | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Sprawdzić, kto w sprincie pracuje w których plikach | [CONTRIBUTING.md – Sprint 1](CONTRIBUTING.md#sprint-1--kto-pracuje-w-których-plikach) |
+| Sprawdzić, kto w sprincie pracuje w których plikach | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Korzystać z modelu AI (Azure AI Foundry), rozkładów PKP PLK lub hoteli LiteAPI | [Integracje zewnętrzne](#integracje-zewnętrzne-ai-pkp-plk-liteapi) poniżej |
 | Administrować środowiskiem w Azure (logi, wersje, koszty, odtworzenie) | [infra/azure.md](infra/azure.md) |
 | Historyjki i backlog | Jira, tablica S22IT1S0P2 |
 
@@ -54,6 +55,7 @@ kwatermistrz/
 ├── infra/                    ← środowisko w Azure (dla administratora)
 │   ├── azure.md              ← opis środowiska i typowe zadania
 │   ├── utworz-aplikacje.ps1  ← tworzenie / aktualizacja bazy i aplikacji
+│   ├── ustaw-klucz.ps1       ← dodanie / wymiana klucza (sekret + zmienna)
 │   └── wdrazanie-github.ps1  ← konfiguracja automatycznego wdrażania
 ├── src/kwatermistrz/         ← kod aplikacji
 │   ├── agents/               ← agenci – jeden plik na agenta / historyjkę
@@ -81,7 +83,7 @@ kwatermistrz/
 | `zakwaterowanie.py` | AG-05 Agent Zakwaterowania | dobór noclegu w limicie z terminowym dojazdem |
 | `rozliczenia.py`, `dokumenty_kosztowe.py` | AG-06 Agent Rozliczeń | wyliczenie należności, wykrywanie duplikatów |
 | `zgodnosc.py` | AG-07 Agent Zgodności | weryfikacja wyliczenia, przekazanie do finansów |
-| `monitorujacy.py` | AG-08 Agent Monitorujący | zmiany w trakcie wyjazdu (sprint 3) |
+| `monitorujacy.py`, `zmiana_*.py`, `opoznienia.py` | AG-08 Agent Monitorujący | zmiany i opóźnienia w trakcie wyjazdu |
 | `base.py`, `run.py` | – | wspólna obsługa agentów (logi, ponowienia), uruchamianie |
 
 Na górze każdego pliku agenta jest opis, co ma robić w ramach swojej historyjki.
@@ -95,6 +97,103 @@ Na górze każdego pliku agenta jest opis, co ma robić w ramach swojej historyj
 | `api/zatwierdzenia.py` | decyzje przełożonego |
 | `api/organizacja.py` | polecenie wyjazdu, przejazd, zakwaterowanie |
 | `api/rozliczenia.py` | rozliczenie, dokumenty, weryfikacja |
+| `api/integracje.py` | klucze `X-API-Key` dla symulowanych integracji (transport, zakwaterowanie, organizator) |
 | `web/strony.py` | trasy stron `/app/…` |
 | `web/szablony/` | szablony HTML (Jinja2) |
 | `web/statyczne/` | arkusz stylów |
+
+## Integracje zewnętrzne (AI, PKP PLK, LiteAPI)
+
+Sprint 3 dodaje trzy zewnętrzne usługi. Klucze produkcyjne są już w sekretach Azure (`kw-api`, a klucz modelu
+także w `kw-agenci`), więc kod czyta je ze zmiennych środowiskowych przez `config.py`, jako `SecretStr`.
+Szczegóły dla administratora są w [infra/azure.md](infra/azure.md#integracje-zewnętrzne).
+
+Pola w `config.py` dodaje pierwsza historyjka, która z danej usługi korzysta. Nazwy wynikają ze zmiennych:
+`adres_api_modelu: str | None`, `klucz_api_modelu: SecretStr | None`, `model_ai: str = "gpt-41-mini"`,
+`klucz_api_plk: SecretStr | None`, `klucz_api_liteapi: SecretStr | None` (domyślnie `None`).
+
+| Usługa | Do czego | Zmienne | Historyjka |
+|---|---|---|---|
+| Azure AI Foundry, model `gpt-4.1-mini` | podpowiedzi i uzasadnienia agentów | `ADRES_API_MODELU`, `KLUCZ_API_MODELU`, `MODEL_AI` | S22IT1S0P2-198, -222 |
+| PKP PLK – Otwarte Dane Kolejowe | rozkłady jazdy pociągów | `KLUCZ_API_PLK` | S22IT1S0P2-229 |
+| LiteAPI (sandbox) | wyszukiwanie hoteli, bez prawdziwej rezerwacji | `KLUCZ_API_LITEAPI` | S22IT1S0P2-234 |
+
+### Zasady wspólne
+
+- **Klucz nigdy nie trafia do repozytorium, Jiry ani czatu zespołu.** Lokalnie trzymasz go tylko w swoim `.env`
+  (plik jest w `.gitignore`). Klucz do testów lokalnych dostajesz prywatnie od PO.
+- **Testy (pytest, CI) nie łączą się z prawdziwymi usługami.** Klienta API zastępuj atrapą (np. `monkeypatch`
+  albo `httpx.MockTransport`). CI nie ma żadnych kluczy.
+- **Brak klucza nie może wywrócić aplikacji.** Jeżeli zmienna jest pusta, funkcja jest wyłączona albo pokazuje
+  komunikat „usługa niedostępna”, a reszta procesu działa jak dotąd.
+- Ustaw limit czasu (np. 10 s) i obsłuż błędy `401`, `429` i `5xx`. Nie loguj kluczy ani pełnych odpowiedzi z danymi osób.
+
+### Model AI – Azure AI Foundry
+
+Zasób `kwatermistrz` (France Central), wdrożenie `gpt-41-mini` (model `gpt-4.1-mini`, Global Standard,
+limit 10 tys. tokenów na minutę). Budżet AI: 10 USD miesięcznie.
+
+```python
+from openai import AzureOpenAI  # pakiet openai
+
+klient = AzureOpenAI(
+    azure_endpoint=ustawienia.adres_api_modelu,  # ADRES_API_MODELU
+    api_key=ustawienia.klucz_api_modelu.get_secret_value(),  # KLUCZ_API_MODELU
+    api_version="2024-10-21",
+    timeout=10,
+)
+odp = klient.chat.completions.create(
+    model=ustawienia.model_ai,  # MODEL_AI = nazwa wdrożenia, nie modelu
+    messages=[{"role": "system", "content": "Odpowiadasz po polsku."}, {"role": "user", "content": "..."}],
+    max_tokens=300,
+)
+```
+
+- W `model=` podajesz **nazwę wdrożenia** (`gpt-41-mini`), nie nazwę modelu.
+- Do modelu wysyłaj tylko dane potrzebne do zadania, bez PESEL, numerów dokumentów i danych kontaktowych.
+  Przetwarzanie Global Standard może odbywać się poza UE; dopuszczamy to wyłącznie dla danych fikcyjnych.
+- Decyzja z udziałem AI jest zapisywana w `log_decyzji` jako `Probabilistyczna`, z pewnością i wersją modelu
+  (`wersja_modelu`). Poniżej progu `PROG_PEWNOSCI` (0,75) wymaga zatwierdzenia przez człowieka.
+- Lokalnie: w `.env` wpisz `ADRES_API_MODELU`, `MODEL_AI` i klucz testowy (**key2**) od PO. Produkcja używa key1.
+
+### Rozkłady jazdy – PKP PLK Otwarte Dane Kolejowe
+
+- Adres: `https://pdp-api.plk-sa.pl`, klucz w nagłówku `X-API-Key`.
+  Specyfikacja: `https://pdp-api.plk-sa.pl/swagger/v1/swagger.json`.
+- Limit klucza: **500 zapytań na godzinę i 5000 na dobę, wspólny dla wszystkich** (produkcja i testy lokalne).
+  Słowniki (stacje, miasta, przewoźnicy) pobieraj rzadko i trzymaj w pamięci podręcznej; sprawdzaj `/api/v1/data-version`.
+- Przydatne endpointy: `/api/v1/dictionaries/stations`, `/dictionaries/cities`, `/dictionaries/carriers`,
+  `/api/v1/schedules`, `/schedules/shortened`, `/schedules/route/{scheduleId}/{orderId}`, `/api/v1/operations`,
+  `/api/v1/disruptions`. Stan klucza: `/api/v1/apikey/info`.
+- API **nie podaje cen biletów**: koszt przejazdu wylicza dalej Agent Transportu.
+
+```python
+import httpx
+
+with httpx.Client(
+    base_url="https://pdp-api.plk-sa.pl", headers={"X-API-Key": ustawienia.klucz_api_plk.get_secret_value()}, timeout=10
+) as http:
+    przewoznicy = http.get("/api/v1/dictionaries/carriers").raise_for_status().json()
+```
+
+### Hotele – LiteAPI (sandbox)
+
+- Adres: `https://api.liteapi.travel/v3.0`, klucz w nagłówku `X-API-Key`. Klucz sandbox (zaczyna się od `sand_`)
+  zwraca prawdziwe hotele i przykładowe ceny, ale nic nie rezerwuje i nie pobiera opłat.
+- Przydatne endpointy: `GET /data/hotels?countryCode=PL&cityName=Warsaw` (lista hoteli),
+  `POST /hotels/rates` (ceny na termin i liczbę osób), `GET /data/hotel?hotelId=...` (szczegóły).
+- **Nie wywołujemy endpointów rezerwacji** (`book.liteapi.travel`). Wybrany hotel tylko zapisujemy w delegacji
+  i sprawdzamy limit noclegu (`stawki.py`).
+
+```python
+with httpx.Client(
+    base_url="https://api.liteapi.travel/v3.0",
+    headers={"X-API-Key": ustawienia.klucz_api_liteapi.get_secret_value()},
+    timeout=10,
+) as http:
+    hotele = (
+        http.get("/data/hotels", params={"countryCode": "PL", "cityName": "Warsaw", "limit": 20})
+        .raise_for_status()
+        .json()["data"]
+    )
+```
