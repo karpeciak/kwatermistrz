@@ -43,6 +43,7 @@
 {% elif not warianty %}
 <article>
   <p>System przygotowuje warianty przejazdu. Wróć tu za chwilę – pojawią się porównane trasy z rekomendacją.</p>
+  {% if d.status == 'zatwierdzony' %}<p><a href="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej?kierunek=Tam&szukaj=1">Wyszukaj połączenie w rozkładzie PKP PLK</a></p>{% endif %}
 </article>
 {% else %}
 <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/przejazd">

@@ -11,7 +11,7 @@
 {% elif do_uzgodnienia %}<strong>Podróż do uzgodnienia</strong><p>Sprawa została przekazana do dodatkowego uzgodnienia. Decyzja i uzasadnienie są w historii wniosku.</p>
 {% elif rozstrzygniete %}<strong>Decyzja została zapisana.</strong><p>Wybrane przejazdy są zaznaczone poniżej.</p>
 {% elif przekazano %}<strong>Zapisujemy wybór</strong><p>Decyzja przekazana do agenta transportu. <a href="?kryterium={{ kryterium }}">Sprawdź zapis</a>.</p>
-{% elif not warianty %}<strong>Brak danych ofert dla tej trasy</strong><p>{% if moze_wybrac %}Dodaj sprawdzone oferty w obu kierunkach lub przekaż podróż do uzgodnienia.{% else %}Osoba akceptująca musi uzupełnić oferty dla tej trasy.{% endif %}</p>
+{% elif not warianty %}<strong>Brak danych ofert dla tej trasy</strong><p>{% if moze_wybrac %}Wyszukaj połączenia w rozkładzie PKP PLK, dodaj sprawdzone oferty w obu kierunkach lub przekaż podróż do uzgodnienia.{% elif d.status == 'zatwierdzony' %}Wyszukaj połączenie w rozkładzie PKP PLK poniżej albo poczekaj, aż osoba akceptująca uzupełni oferty.{% else %}Osoba akceptująca musi uzupełnić oferty dla tej trasy.{% endif %}</p>
 {% elif brak_kierunkow %}<strong>Uzupełnij przejazd: {{ brak_kierunkow | join(', ') }}</strong><p>Do wyboru potrzebne są oba kierunki.</p>
 {% elif brak_preferowanego %}<strong>Brak potwierdzonej oferty wnioskowanego transportu</strong><p>{% if preferowany_transport in ['pojazd służbowy', 'transport wojskowy'] %}Dostępność pojazdu musi potwierdzić jednostka.{% else %}Uzupełnij oferty wybranego środka.{% endif %} Inny środek wymaga zgody i uzasadnienia.</p>
 {% elif brak_spojnej_preferowanej_pary %}<strong>Sprawdź godziny przejazdów</strong><p>Wnioskowanym transportem nie ma zgodnej czasowo pary przejazdów. Dodaj wcześniejszy dojazd lub późniejszy powrót.</p>
@@ -78,12 +78,21 @@
     </div>
   </div>{% endif %}
 </form>
+{# S22IT1S0P2-229: wyszukiwanie w rozkładzie PKP PLK – delegowany i osoba akceptująca #}
+{% if d.status == 'zatwierdzony' and not rozstrzygniete %}
+<section class="panel-dodatkowy rozklad-plk">
+  <strong>Połączenia kolejowe z rozkładu PKP PLK</strong>
+  <p>Wyszukaj pociąg w aktualnym rozkładzie i dodaj go do porównania z ceną biletu.</p>
+  <p><a role="button" class="secondary" href="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej?kierunek=Tam&szukaj=1">Szukaj dojazdu</a>
+    <a role="button" class="secondary outline" href="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej?kierunek=Powrót&szukaj=1">Szukaj powrotu</a></p>
+</section>
+{% endif %}
 {% include '_oferta_podrozy.html' %}
 <details class="panel-dodatkowy"><summary>Zasady porównania i dane ofert</summary>
   <p>Najpierw sprawdzamy transport i terminy, potem wybrane kryterium, koszt, bezpieczeństwo, przesiadki, punktualność i czas.</p>
   {% if istotna_roznica_czasu %}<p>Warianty różnią się czasem o ponad godzinę. Rozważ kryterium czasu lub punktualności.</p>{% endif %}
   <p>{% if not termin_rozpoczecia %}Termin rozpoczęcia zadania nie jest ustalony — sprawdź godzinę dojazdu. {% endif %}{{ uwaga }}</p>
-  <p>Dane przewoźników nie są pobierane automatycznie. Oferty z ewidencji są przykładowe. Dostępność i warunki potwierdza przewoźnik lub jednostka.</p>
+  <p>Oferty z ewidencji są przykładowe. Połączenia kolejowe można pobrać z rozkładu PKP PLK (bez cen – cenę podaje dodający). Dostępność i warunki potwierdza przewoźnik lub jednostka.</p>
 </details>
 <script src="/statyczne/podroz.js" defer></script>
 {% endblock %}

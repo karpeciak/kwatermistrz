@@ -28,12 +28,18 @@ Zrobione:
   identyfikuje delegacje w trakcie realizacji → `Typ.ZMIANA_USLUGI` dla każdej; `GET /delegacje/{id}/zmiany-w-podrozy`
   – historia zmian z rozwiązaniami zastępczymi; `POST /delegacje/{id}/odpowiedz-na-zmiane` – akceptacja albo
   odrzucenie rozwiązania → `Typ.DECYZJA_ZMIANY_USLUGI`.
+- S22IT1S0P2-229: `GET /delegacje/{id}/polaczenia-kolejowe` – połączenia z rozkładu PKP PLK dla kierunku
+  (propozycja stacji i daty z delegacji), `POST /delegacje/{id}/polaczenia-kolejowe` – dodanie wybranego połączenia
+  z ceną biletu jako wariantu podróży → `Typ.PROPOZYCJA_TRANSPORTU` (źródło „rozkład PKP PLK”, bez zakupu biletu).
 """
 
 from datetime import date, time
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -73,11 +79,18 @@ from ..podroze import (
     BladPodrozy,
     Kryterium,
     WariantPodrozyIn,
+    WariantRozkladuIn,
     WyborPodrozy,
+    granice_przejazdu,
+    powod_blokady_przejazdu,
+    poza_terminem_delegacji,
     sprawdz_decyzje,
     sprawdz_dodanie_wariantu,
+    termin,
+    trasa_delegacji,
     zestawienie,
 )
+from ..rozklad_plk import ZRODLO, BladRozkladu, RozkladNiedostepny, szukaj_polaczen, znajdz_polaczenie
 from .integracje import uwierzytelnij_integracje, wymagaj_integracji
 from .zaleznosci import dostep_do_podrozy, get_broker, get_sesja, pobierz_delegacje, sprawdz_csrf, uzytkownik_sesji
 
@@ -155,6 +168,172 @@ async def wybor_podrozy(
     """Sesja z /app/logowanie; X-CSRF-Token z formularza strony podróży."""
     sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
     return await przyjmij_wybor(s, broker, id_delegacji, uzytkownik, wybor)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-229: rozkład PKP PLK
+# Rozkład nie podaje punktualności ani oceny przewoźnika – wartości domyślne do zmiany przez dodającego
+DOMYSLNA_PUNKTUALNOSC = Decimal("85")
+DOMYSLNA_OCENA_BEZPIECZENSTWA = 5
+
+
+class PolaczenieKolejoweIn(BaseModel):
+    """Wybrane połączenie z rozkładu: dane kursu serwer pobiera z rozkładu, od dodającego tylko cena i oceny."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    klucz: UUID
+    kierunek: Literal["Tam", "Powrót"]
+    skad: str = Field(min_length=2, max_length=80)
+    dokad: str = Field(min_length=2, max_length=80)
+    data: date
+    id_kursu: str = Field(pattern=r"^\d{1,10}-\d{1,10}$")
+    koszt: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    punktualnosc: Decimal = Field(DOMYSLNA_PUNKTUALNOSC, ge=0, le=100)
+    ocena_bezpieczenstwa: int = Field(DOMYSLNA_OCENA_BEZPIECZENSTWA, ge=1, le=5)
+
+
+def propozycja_wyszukiwania(s: Session, d, kierunek: str) -> dict:
+    """Krok 2: stacje z miejscowości jednostki i miejsca przedsięwzięcia, data z delegacji."""
+    skad, dokad = trasa_delegacji(s, d)
+    if kierunek == "Powrót":
+        skad, dokad = dokad, skad
+    return {
+        "kierunek": kierunek,
+        "skad": skad,
+        "dokad": dokad,
+        "data": d.data_wyjazdu if kierunek == "Tam" else d.data_powrotu,
+        "od_godziny": None,
+    }
+
+
+def delegacja_do_wyszukania(s: Session, id_delegacji: str, u: Zolnierz):
+    """Delegowany albo osoba akceptująca; zatwierdzona delegacja bez zapisanej decyzji o podróży."""
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    try:
+        sprawdz_dodanie_wariantu(s, d)
+    except BladPodrozy as e:
+        raise HTTPException(409, str(e)) from e
+    return d
+
+
+def oznacz_polaczenia(s: Session, d, kierunek: str, polaczenia: list[dict]) -> dict:
+    """Reguła z przeglądu PO: Tam – przyjazd nie po rozpoczęciu, Powrót – odjazd nie przed zakończeniem.
+
+    Połączenia niespełniające reguły są widoczne, ale nie można ich dodać (`powod_blokady`). Przejazd poza datami
+    delegacji jest dozwolony – `poza_terminem_delegacji` ostrzega, że tej doby nie obejmie rozliczenie należności.
+    """
+    granice = granice_przejazdu(s, d)
+    for p in polaczenia:
+        p["powod_blokady"] = powod_blokady_przejazdu(granice, kierunek, p["odjazd"], p["przyjazd"])
+        p["zgodny_z_terminem"] = p["powod_blokady"] is None
+        p["poza_terminem_delegacji"] = poza_terminem_delegacji(d, p["odjazd"].date())
+    return granice
+
+
+def wyszukaj_polaczenia(s: Session, d, kryteria: dict) -> dict:
+    try:
+        polaczenia = szukaj_polaczen(kryteria["skad"], kryteria["dokad"], kryteria["data"], kryteria["od_godziny"])
+    except BladRozkladu as e:
+        raise HTTPException(422, str(e)) from e
+    except RozkladNiedostepny as e:
+        raise HTTPException(503, str(e)) from e
+    granica, opis = oznacz_polaczenia(s, d, kryteria["kierunek"], polaczenia)[kryteria["kierunek"]]
+    return {
+        "kryteria": kryteria,
+        "termin_rozpoczecia": termin(s, d),
+        "granica": {"moment": granica, "opis": opis},
+        "termin_delegacji": {"od": d.data_wyjazdu, "do": d.data_powrotu},
+        "zrodlo": ZRODLO,
+        "polaczenia": polaczenia,
+    }
+
+
+@router.get("/delegacje/{id_delegacji}/polaczenia-kolejowe")
+def polaczenia_kolejowe(
+    id_delegacji: str,
+    kierunek: Literal["Tam", "Powrót"] = "Tam",
+    skad: str | None = None,
+    dokad: str | None = None,
+    data: date | None = None,
+    od_godziny: time | None = None,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Połączenia bezpośrednie z rozkładu PKP PLK; brak parametru = propozycja z delegacji. Bez cen biletów."""
+    d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
+    kryteria = propozycja_wyszukiwania(s, d, kierunek)
+    kryteria |= {k: v for k, v in {"skad": skad, "dokad": dokad, "data": data, "od_godziny": od_godziny}.items() if v}
+    return wyszukaj_polaczenia(s, d, kryteria)
+
+
+async def przyjmij_polaczenie_kolejowe(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: PolaczenieKolejoweIn
+) -> WariantRozkladuIn:
+    d = delegacja_do_wyszukania(s, id_delegacji, u)
+    try:
+        p = znajdz_polaczenie(wybor.skad, wybor.dokad, wybor.data, wybor.id_kursu)
+    except BladRozkladu as e:
+        raise HTTPException(422, str(e)) from e
+    except RozkladNiedostepny as e:
+        raise HTTPException(503, str(e)) from e
+    if p is None:
+        raise HTTPException(409, "Tego połączenia nie ma już w rozkładzie dla podanych kryteriów. Wyszukaj ponownie.")
+    oznacz_polaczenia(s, d, wybor.kierunek, [p])
+    if p["powod_blokady"]:
+        raise HTTPException(422, "Tego połączenia nie można dodać. " + p["powod_blokady"])
+    opis_kursu = " ".join(filter(None, (p["numer_pociagu"], p["nazwa"])))
+    uwaga_terminu = (
+        f" Przejazd poza terminem delegacji ({d.data_wyjazdu:%d.%m.%Y}–{d.data_powrotu:%d.%m.%Y}) – "
+        "doba przejazdu nie jest objęta rozliczeniem bez zmiany terminu delegacji."
+        if p["poza_terminem_delegacji"]
+        else ""
+    )
+    wariant = WariantRozkladuIn(
+        klucz=wybor.klucz,
+        kierunek=wybor.kierunek,
+        przewoznik=p["przewoznik"][:100],
+        srodek_transportu="kolej",
+        godzina_odjazdu=p["odjazd"].time(),
+        czas_min=p["czas_min"],
+        koszt=wybor.koszt,
+        liczba_przesiadek=0,
+        punktualnosc=wybor.punktualnosc,
+        ocena_bezpieczenstwa=wybor.ocena_bezpieczenstwa,
+        zrodlo=(
+            f"Rozkład PKP PLK (Otwarte Dane Kolejowe): pociąg {opis_kursu}, "
+            f"{p['stacja_odjazdu']} {p['odjazd']:%d.%m.%Y %H:%M} → {p['stacja_przyjazdu']} "
+            f"{p['przyjazd']:%d.%m.%Y %H:%M}, bez przesiadek. Cenę biletu, punktualność i ocenę bezpieczeństwa "
+            f"podał dodający. Bilet nie jest kupowany ani rezerwowany.{uwaga_terminu}"
+        )[:1000],
+        zrodlo_rozkladu="PKP PLK",
+        numer_kursu=p["numer_pociagu"][:40],
+        data_przejazdu=p["odjazd"].date(),
+        skad=p["stacja_odjazdu"][:100],
+        dokad=p["stacja_przyjazdu"][:100],
+    )
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.PROPOZYCJA_TRANSPORTU,
+            id_delegacji=id_delegacji,
+            dane={**wariant.model_dump(mode="json"), "id_osoby": u.id_zolnierza},
+        )
+    )
+    return wariant
+
+
+@router.post("/delegacje/{id_delegacji}/polaczenia-kolejowe", status_code=202)
+async def dodaj_polaczenie_kolejowe(
+    id_delegacji: str,
+    wybor: PolaczenieKolejoweIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Dodaje połączenie z rozkładu PKP PLK jako wariant podróży. Cena biletu od dodającego; bez zakupu biletu."""
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    wariant = await przyjmij_polaczenie_kolejowe(s, broker, id_delegacji, uzytkownik, wybor)
+    return {"przyjeto": True, "id_polaczenia": wariant.id_polaczenia}
 
 
 # ---------------------------------------------------------------- S22IT1S0P2-17: odwołanie przejazdu

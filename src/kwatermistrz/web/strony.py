@@ -11,7 +11,7 @@ Strony do rozbudowy w historyjkach sprintu 1:
 - S22IT1S0P2-36, -20, -43 rozliczenie → `rozliczenie.html` (-43: przekazanie do weryfikacji i akceptacja).
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -28,7 +28,17 @@ from ..agents.koordynator import DECYZJA_SYNCHRONIZACJI, KONTROLA_STATUSU, Koord
 from ..agents.opoznienia import zlecenie_transportu
 from ..agents.zmiana_terminu import ostatnia_zmiana
 from ..agents.zmiana_w_podrozy import zmiany_uslug
-from ..api.organizacja import przyjmij_wariant, przyjmij_wybor
+from ..api.organizacja import (
+    DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    DOMYSLNA_PUNKTUALNOSC,
+    PolaczenieKolejoweIn,
+    delegacja_do_wyszukania,
+    propozycja_wyszukiwania,
+    przyjmij_polaczenie_kolejowe,
+    przyjmij_wariant,
+    przyjmij_wybor,
+    wyszukaj_polaczenia,
+)
 from ..api.rozliczenia import (
     KOMUNIKAT_PRZYJETY,
     KOMUNIKAT_ZATWIERDZONE,
@@ -405,6 +415,124 @@ async def uzupelnij_wariant(
             raise
         return widok_podrozy(
             id_delegacji, request, s, uzytkownik, status=e.status_code, dane_oferty=dane, blad=str(e.detail)
+        )
+    return RedirectResponse(f"/app/wnioski/{id_delegacji}/podroz?oferta={wariant.id_polaczenia}", status_code=303)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-229: rozkład PKP PLK
+
+
+def _kryteria_z_formularza(s: Session, d: Delegacja, pola) -> dict:
+    """Kryteria wyszukiwania z formularza; puste pola uzupełnia propozycja z delegacji (krok 2)."""
+    kierunek = pola.get("kierunek") if pola.get("kierunek") in ("Tam", "Powrót") else "Tam"
+    kryteria = propozycja_wyszukiwania(s, d, kierunek)
+    for pole in ("skad", "dokad"):
+        if str(pola.get(pole, "")).strip():
+            kryteria[pole] = " ".join(str(pola[pole]).split())
+    try:
+        if pola.get("data"):
+            kryteria["data"] = date.fromisoformat(str(pola["data"]))
+        if pola.get("od_godziny"):
+            kryteria["od_godziny"] = time.fromisoformat(str(pola["od_godziny"]))
+    except ValueError as e:
+        raise HTTPException(422, "Podaj poprawną datę i godzinę wyjazdu.") from e
+    return kryteria
+
+
+def widok_rozkladu(
+    request: Request,
+    s: Session,
+    uzytkownik: Zolnierz,
+    d: Delegacja,
+    kryteria: dict,
+    szukaj: bool,
+    blad: str | None = None,
+    status: int = 200,
+    dane_wyboru: dict | None = None,
+):
+    wynik, niedostepny = None, False
+    if szukaj:
+        try:
+            wynik = wyszukaj_polaczenia(s, d, kryteria)
+        except HTTPException as e:
+            blad, niedostepny = blad or str(e.detail), e.status_code == 503
+    odpowiedz = strona(
+        request,
+        s,
+        "rozklad_plk.html",
+        uzytkownik,
+        d=d,
+        kryteria=kryteria,
+        szukano=szukaj,
+        wynik=wynik,
+        blad=blad,
+        niedostepny=niedostepny,
+        # Data przejazdu może wykraczać poza termin delegacji (przegląd PO) – bez przycinania do dat delegacji
+        inne_dni=[kryteria["data"] + timedelta(days=i) for i in (-1, 1)],
+        moze_dodac_recznie=uzytkownik.id_zolnierza == d.id_zatwierdzajacego,
+        dane_wyboru=dane_wyboru or {},
+        klucz=str(uuid4()),
+        domyslna_punktualnosc=DOMYSLNA_PUNKTUALNOSC,
+        domyslna_ocena=DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    )
+    odpowiedz.status_code = status
+    return odpowiedz
+
+
+@router.get("/wnioski/{id_delegacji}/podroz/kolej", response_class=HTMLResponse)
+def rozklad_plk(
+    id_delegacji: str,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    """Wyszukiwanie połączeń w rozkładzie PKP PLK – delegowany lub osoba akceptująca."""
+    d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
+    pola = request.query_params
+    try:
+        kryteria = _kryteria_z_formularza(s, d, pola)
+    except HTTPException as e:
+        kryteria = propozycja_wyszukiwania(s, d, "Tam")
+        return widok_rozkladu(request, s, uzytkownik, d, kryteria, False, blad=str(e.detail), status=422)
+    return widok_rozkladu(request, s, uzytkownik, d, kryteria, szukaj=pola.get("szukaj") == "1")
+
+
+@router.post("/wnioski/{id_delegacji}/podroz/kolej", response_class=HTMLResponse)
+async def dodaj_z_rozkladu(
+    id_delegacji: str,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    formularz = await request.form()
+    sprawdz_csrf(request, formularz.get("csrf"))
+    d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
+    dane = {pole: str(formularz.get(pole, "")).strip() for pole in PolaczenieKolejoweIn.model_fields}
+    dane["koszt"] = dane["koszt"].replace(",", ".")
+    try:
+        kryteria = _kryteria_z_formularza(s, d, dane)
+    except HTTPException as e:
+        kryteria = propozycja_wyszukiwania(s, d, "Tam")
+        return widok_rozkladu(request, s, uzytkownik, d, kryteria, False, blad=str(e.detail), status=422)
+    try:
+        wybor = PolaczenieKolejoweIn.model_validate({k: v for k, v in dane.items() if v != ""})
+        wariant = await przyjmij_polaczenie_kolejowe(s, broker, id_delegacji, uzytkownik, wybor)
+    except ValidationError as e:
+        loc = e.errors()[0]["loc"]
+        etykiety = {
+            "koszt": "cena biletu (nieujemna kwota, do dwóch miejsc po przecinku)",
+            "punktualnosc": "punktualność (0–100%)",
+            "ocena_bezpieczenstwa": "ocena bezpieczeństwa (1–5)",
+            "klucz": "identyfikator formularza (odśwież stronę)",
+        }
+        blad = "Sprawdź pole: " + etykiety.get(str(loc[0]) if loc else "", "dane połączenia (wyszukaj ponownie)") + "."
+        return widok_rozkladu(request, s, uzytkownik, d, kryteria, True, status=422, dane_wyboru=dane, blad=blad)
+    except HTTPException as e:
+        if e.status_code not in (409, 422, 503):
+            raise
+        return widok_rozkladu(
+            request, s, uzytkownik, d, kryteria, False, blad=str(e.detail), status=e.status_code, dane_wyboru=dane
         )
     return RedirectResponse(f"/app/wnioski/{id_delegacji}/podroz?oferta={wariant.id_polaczenia}", status_code=303)
 

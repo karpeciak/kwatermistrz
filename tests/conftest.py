@@ -73,9 +73,11 @@ def naglowki_integracji(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def bez_zewnetrznego_api(monkeypatch):
-    """Testy nie mogą przez przypadek wysłać zapytania do Photon/OpenStreetMap."""
+    """Testy nie mogą przez przypadek wysłać zapytania do Photon/OpenStreetMap ani rozkładu PKP PLK."""
 
     def zabronione(*args, **kwargs):
         raise AssertionError("Zewnętrzne API w teście: podmień wyszukiwanie miejscowości lub transport HTTP")
 
     monkeypatch.setattr("kwatermistrz.miejscowosci.urlopen", zabronione)
+    # S22IT1S0P2-229: testy i CI wyłącznie na atrapie API PKP PLK – bez sieci i bez klucza
+    monkeypatch.setattr("kwatermistrz.rozklad_plk.urlopen", zabronione)
