@@ -6,6 +6,8 @@ from pathlib import Path
 _baza = Path(tempfile.mkdtemp()) / "test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_baza.as_posix()}"
 os.environ["POLACZ_BROKER"] = "false"
+# S22IT1S0P2-198: testy nigdy nie wołają prawdziwego modelu, nawet gdy lokalny .env ma WLACZ_AI=true i klucz
+os.environ["WLACZ_AI"] = "false"
 
 import pytest  # noqa: E402
 
@@ -49,6 +51,15 @@ def baza():
     migruj()  # baza testowa powstaje tymi samymi migracjami co w Azure
     with sesja() as s:
         zaladuj_dane_poczatkowe(s)
+
+
+@pytest.fixture(autouse=True)
+def bez_modelu_ai():
+    """Po każdym teście warstwa AI wraca do konfiguracji (w testach: wyłączona)."""
+    from kwatermistrz import ai
+
+    yield
+    ai.przywroc_klienta()
 
 
 @pytest.fixture

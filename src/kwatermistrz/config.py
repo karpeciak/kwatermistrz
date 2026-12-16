@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     klucz_api_zakwaterowania: SecretStr | None = None
     klucz_api_organizatora: SecretStr | None = None
 
+    # S22IT1S0P2-198: warstwa AI agentów (Azure AI Foundry). Bez WLACZ_AI=true albo bez klucza agenci
+    # decydują wyłącznie według reguł – brak konfiguracji nie zatrzymuje obsługi delegacji.
+    wlacz_ai: bool = False
+    adres_api_modelu: str | None = None
+    klucz_api_modelu: SecretStr | None = None
+    model_ai: str = "gpt-41-mini"  # nazwa wdrożenia w Foundry, nie nazwa modelu
+    wersja_api_modelu: str = "2024-10-21"
+    limit_czasu_modelu_s: float = 10
+
     # S22IT1S0P2-229: Otwarte Dane Kolejowe PKP PLK (klucz w nagłówku X-API-Key, w Azure sekret klucz-api-plk)
     plk_api_url: str = "https://pdp-api.plk-sa.pl"
     klucz_api_plk: SecretStr | None = None

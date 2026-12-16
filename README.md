@@ -109,7 +109,8 @@ Sprint 3 dodaje trzy zewnętrzne usługi. Klucze produkcyjne są już w sekretac
 także w `kw-agenci`), więc kod czyta je ze zmiennych środowiskowych przez `config.py`, jako `SecretStr`.
 Szczegóły dla administratora są w [infra/azure.md](infra/azure.md#integracje-zewnętrzne).
 
-Pola w `config.py` dodaje pierwsza historyjka, która z danej usługi korzysta. Nazwy wynikają ze zmiennych:
+Pola w `config.py` dodaje pierwsza historyjka, która z danej usługi korzysta (pola modelu AI są już dodane –
+S22IT1S0P2-198, razem z przełącznikiem `wlacz_ai`). Nazwy wynikają ze zmiennych:
 `adres_api_modelu: str | None`, `klucz_api_modelu: SecretStr | None`, `model_ai: str = "gpt-41-mini"`,
 `klucz_api_plk: SecretStr | None`, `klucz_api_liteapi: SecretStr | None` (domyślnie `None`).
 
@@ -156,6 +157,29 @@ odp = klient.chat.completions.create(
 - Decyzja z udziałem AI jest zapisywana w `log_decyzji` jako `Probabilistyczna`, z pewnością i wersją modelu
   (`wersja_modelu`). Poniżej progu `PROG_PEWNOSCI` (0,75) wymaga zatwierdzenia przez człowieka.
 - Lokalnie: w `.env` wpisz `ADRES_API_MODELU`, `MODEL_AI` i klucz testowy (**key2**) od PO. Produkcja używa key1.
+
+**Warstwa AI w kodzie (S22IT1S0P2-198).** Agenci nie tworzą własnego klienta – korzystają z modułu
+`src/kwatermistrz/ai.py`. Agent najpierw podejmuje decyzję według reguł, a `decyzja_z_ai` prosi model o jej
+uszczegółowienie; przy wyłączonej warstwie, awarii lub złej odpowiedzi zostaje decyzja regułowa z adnotacją.
+
+```python
+from ..ai import decyzja_z_ai
+
+regulowa = Decyzja(typ="Wybór przejazdu", wybrany_wariant=kurs, uzasadnienie="Najtańszy terminowy kurs.")
+
+
+def zastosuj(odp: dict, d: Decyzja) -> Decyzja:  # sprawdza odpowiedź; ValueError = odrzucenie
+    return replace(d, uzasadnienie=odp["uzasadnienie"])
+
+
+ktx.decyzja(decyzja_z_ai(regulowa, "Uzasadnij wybór przejazdu w 2 zdaniach.", dane_bez_danych_osobowych, zastosuj))
+```
+
+- Warstwę włącza `WLACZ_AI=true` (domyślnie wyłączona); stan widać w `/health` (`"ai"`), a przy starcie agentów
+  w logu jest wynik sprawdzenia połączenia.
+- Model zawsze zwraca JSON z polem `pewnosc`; decyzja modelu trafia do `log_decyzji` jako `Probabilistyczna`
+  z wersją modelu. W historii wniosku widać „model AI …” albo „według reguł”.
+- W testach: `ai.ustaw_klienta(KlientTestowy({...}))` z `tests/pomoc_ai.py` (przykłady w `tests/test_warstwa_ai.py`).
 
 ### Rozkłady jazdy – PKP PLK Otwarte Dane Kolejowe
 
