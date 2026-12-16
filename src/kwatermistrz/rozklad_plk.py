@@ -50,6 +50,19 @@ class RozkladNiedostepny(RuntimeError):
     """Rozkład nie odpowiedział, odrzucił klucz albo wyczerpano limit zapytań (scenariusz 4a)."""
 
 
+_FORMA_PRAWNA = re.compile(
+    r"[\s,]+(spółka akcyjna|spółka z ograniczoną odpowiedzialnością|s\.\s?a\.|sp\.\s?z\s?o\.\s?o\.)\s*$",
+    re.IGNORECASE,
+)
+
+
+def krotka_nazwa_przewoznika(nazwa: str) -> str:
+    """Słownik PLK podaje pełną nazwę prawną („„PKP Intercity” Spółka Akcyjna”) – na ekran bez formy prawnej."""
+    krotka = _FORMA_PRAWNA.sub("", " ".join(nazwa.split()))
+    krotka = krotka.translate(str.maketrans("", "", '„”"«»')).strip(" ,")
+    return krotka or nazwa
+
+
 def nazwa_stacji(tekst: str) -> str:
     tekst = " ".join((tekst or "").split())
     if not 2 <= len(tekst) <= 80 or not _ZNAKI_NAZWY.match(tekst):
@@ -120,7 +133,7 @@ def _polaczenia(dane: dict, dzien: date) -> list[dict]:
                     "id_kursu": ident,
                     "numer_pociagu": " ".join(filter(None, (kategoria, str(numer)))) or "pociąg",
                     "nazwa": trasa.get("name") or "",
-                    "przewoznik": przewoznicy.get(kod) or kod or "przewoźnik nieznany",
+                    "przewoznik": krotka_nazwa_przewoznika(przewoznicy.get(kod) or kod or "przewoźnik nieznany"),
                     "stacja_odjazdu": stacja(start),
                     "stacja_przyjazdu": stacja(koniec),
                     "peron": start.get("departurePlatform") or "",
