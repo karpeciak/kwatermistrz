@@ -32,6 +32,7 @@ from ..models import (
     Status,
     StatusRezerwacji,
 )
+from ..odleglosci import OdlegloscNiedostepna, km_trasy, odleglosc_miejscowosci, uzupelnij_odleglosci
 from ..podroze import (
     BladPodrozy,
     WariantRozkladuIn,
@@ -52,12 +53,53 @@ from ..przynaleznosc import jednostka_delegacji
 from .base import Agent, BladProcesu, Kontekst, pobierz_delegacje
 from .opoznienia import zlecenie_wycofane
 
+TYP_ODLEGLOSCI = "Wyznaczenie odległości trasy"
+
 
 def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
     d = s.scalar(select(Delegacja).where(Delegacja.id_delegacji == id_delegacji).with_for_update())
     if d is None:
         return pobierz_delegacje(s, id_delegacji)
     return d
+
+
+def odleglosc_trasy(s: Session, d: Delegacja | None) -> tuple[float | None, str | None]:
+    """S22IT1S0P2-239: odległość w linii prostej jednostka → miejsce delegacji; (None, powód), gdy niedostępna.
+
+    Wołane przed zablokowaniem delegacji – zapytanie do usługi mapowej nie trzyma blokady wiersza.
+    """
+    jednostka = jednostka_delegacji(s, d) if d is not None else None
+    if jednostka is None or not d.miejsce_docelowe:
+        return None, "Brak miejscowości jednostki lub miejsca delegacji"
+    try:
+        return odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe), None
+    except OdlegloscNiedostepna as e:
+        return None, str(e)
+
+
+def zapisz_odleglosc(s: Session, d: Delegacja, ktx: Kontekst, prosta_km: float | None, powod: str | None) -> None:
+    """Uzupełnia odległość przy wariantach i zapisuje decyzję; brak odległości = warianty „do uzupełnienia” (2a)."""
+    if prosta_km is None:
+        uzupelnij_odleglosci(s, d, None)  # ręcznie wpisane km obejmują też nowy wariant
+        if any(r.odleglosc_km is None for r in przejazdy(s, d)):
+            ktx.decyzja(
+                Decyzja(
+                    typ=TYP_ODLEGLOSCI,
+                    wybrany_wariant="do uzupełnienia",
+                    uzasadnienie=f"{powod} Ponów wyznaczenie albo wpisz liczbę km na ekranie porównania wariantów.",
+                )
+            )
+        return
+    if uzupelnij_odleglosci(s, d, prosta_km):
+        ktx.decyzja(
+            Decyzja(
+                typ=TYP_ODLEGLOSCI,
+                wybrany_wariant=f"{prosta_km:.0f} km w linii prostej",
+                uzasadnienie=f"Współrzędne z usługi mapowej (Photon/OSM); trasa drogowa ≈ "
+                f"{km_trasy(prosta_km, 'autobus')} km, kolejowa ≈ {km_trasy(prosta_km, 'kolej')} km "
+                "(szacunek, współczynniki w stawki.py)",
+            )
+        )
 
 
 class AgentTransportu(Agent):
@@ -74,6 +116,7 @@ class AgentTransportu(Agent):
         }
 
     def przygotuj_warianty(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
+        prosta_km, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
         if d.status != Status.ZATWIERDZONY:
             raise BladProcesu("S22IT1S0P2-27: delegacja nie jest zatwierdzona")
@@ -133,6 +176,7 @@ class AgentTransportu(Agent):
                     )
                 )
         s.flush()
+        zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
         porownanie = zestawienie(s, d)
         for w in porownanie["warianty"]:
             if w["rekomendowany"]:
@@ -229,6 +273,7 @@ class AgentTransportu(Agent):
         ktx.wyslij(Typ.WYNIK_TRANSPORTU)
 
     def dodaj_wariant(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
+        prosta_km, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
         z_rozkladu = "zrodlo_rozkladu" in k.dane
         # S22IT1S0P2-229: połączenie z rozkładu PKP PLK może dodać także delegowany
@@ -319,6 +364,7 @@ class AgentTransportu(Agent):
             )
         )
         s.flush()
+        zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
         rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
         for r in przejazdy(s, d):
             r.rekomendowany = r.id_przejazdu in rekomendowane
