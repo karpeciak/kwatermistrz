@@ -28,6 +28,8 @@ Zrobione:
   identyfikuje delegacje w trakcie realizacji → `Typ.ZMIANA_USLUGI` dla każdej; `GET /delegacje/{id}/zmiany-w-podrozy`
   – historia zmian z rozwiązaniami zastępczymi; `POST /delegacje/{id}/odpowiedz-na-zmiane` – akceptacja albo
   odrzucenie rozwiązania → `Typ.DECYZJA_ZMIANY_USLUGI`.
+- S22IT1S0P2-239: `POST /delegacje/{id}/odleglosc` – ponowne wyznaczenie odległości trasy (usługa mapowa) albo liczba
+  km wpisana ręcznie, gdy usługa była niedostępna (scenariusz 2a).
 - S22IT1S0P2-229: `GET /delegacje/{id}/polaczenia-kolejowe` – połączenia z rozkładu PKP PLK dla kierunku
   (propozycja stacji i daty z delegacji), `POST /delegacje/{id}/polaczenia-kolejowe` – dodanie wybranego połączenia
   z ceną biletu jako wariantu podróży → `Typ.PROPOZYCJA_TRANSPORTU` (źródło „rozkład PKP PLK”, bez zakupu biletu).
@@ -61,6 +63,7 @@ from ..agents.zmiana_w_podrozy import (
     opis_uslugi,
     zmiany_uslug,
 )
+from ..audit import zapisz_operacje
 from ..db import teraz
 from ..messaging import Broker, Komunikat, Typ
 from ..models import (
@@ -74,6 +77,13 @@ from ..models import (
     StatusZmianyUslugi,
     Zakwaterowanie,
     Zolnierz,
+)
+from ..odleglosci import (
+    OdlegloscNiedostepna,
+    odleglosc_miejscowosci,
+    przejazdy_delegacji,
+    ustaw_odleglosc_recznie,
+    uzupelnij_odleglosci,
 )
 from ..podroze import (
     BladPodrozy,
@@ -90,6 +100,7 @@ from ..podroze import (
     trasa_delegacji,
     zestawienie,
 )
+from ..przynaleznosc import jednostka_delegacji
 from ..rozklad_plk import ZRODLO, BladRozkladu, RozkladNiedostepny, szukaj_polaczen, znajdz_polaczenie
 from .integracje import uwierzytelnij_integracje, wymagaj_integracji
 from .zaleznosci import dostep_do_podrozy, get_broker, get_sesja, pobierz_delegacje, sprawdz_csrf, uzytkownik_sesji
@@ -335,6 +346,65 @@ async def dodaj_polaczenie_kolejowe(
     sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
     wariant = await przyjmij_polaczenie_kolejowe(s, broker, id_delegacji, uzytkownik, wybor)
     return {"przyjeto": True, "id_polaczenia": wariant.id_polaczenia}
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-239: odległość trasy w km
+
+
+class OdlegloscIn(BaseModel):
+    """Brak `km` = ponów wyznaczenie z usługi mapowej; `km` = odległość wpisana ręcznie (scenariusz 2a)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    km: int | None = Field(None, ge=1, le=5000)
+
+
+def aktualizuj_odleglosc(s: Session, id_delegacji: str, u: Zolnierz, km: int | None) -> dict:
+    """Delegowany albo osoba akceptująca uzupełnia odległość wariantów – bez ponownego przygotowania wariantów."""
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if not przejazdy_delegacji(s, d):
+        raise HTTPException(409, "Delegacja nie ma jeszcze wariantów przejazdu.")
+    if km is None:
+        jednostka = jednostka_delegacji(s, d)
+        if jednostka is None or not d.miejsce_docelowe:
+            raise HTTPException(409, "Brak miejscowości jednostki lub miejsca delegacji.")
+        try:
+            prosta = odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe)
+        except OdlegloscNiedostepna as e:
+            raise HTTPException(503, f"{e} Spróbuj ponownie później albo wpisz liczbę km.") from e
+        zmienione = uzupelnij_odleglosci(s, d, prosta)
+        opis = f"Wyznaczono odległość: {prosta:.0f} km w linii prostej, zmieniono warianty: {zmienione}"
+    else:
+        zmienione = ustaw_odleglosc_recznie(s, d, km, u.id_zolnierza)
+        opis = f"Odległość {km} km wpisana ręcznie przez {u.id_zolnierza}, warianty: {zmienione}"
+    zapisz_operacje(
+        s,
+        id_korelacji=f"COR-{d.id_delegacji}",
+        id_delegacji=d.id_delegacji,
+        id_agenta="AG-04",
+        etap=d.status,
+        operacja="Uzupełnienie odległości trasy",
+        wynik="Sukces",
+        czas_trwania_ms=0,
+        nr_proby=1,
+        komunikat=opis,
+        id_komunikatu=None,
+    )
+    s.commit()
+    return {"zmienione": zmienione, "warianty": [(r.id_przejazdu, r.odleglosc_km) for r in przejazdy_delegacji(s, d)]}
+
+
+@router.post("/delegacje/{id_delegacji}/odleglosc")
+def uzupelnij_odleglosc(
+    id_delegacji: str,
+    dane: OdlegloscIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Ponowne wyznaczenie odległości trasy albo liczba km wpisana ręcznie (S22IT1S0P2-239, scenariusz 2a)."""
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return aktualizuj_odleglosc(s, id_delegacji, uzytkownik, dane.km)
 
 
 # ---------------------------------------------------------------- S22IT1S0P2-17: odwołanie przejazdu

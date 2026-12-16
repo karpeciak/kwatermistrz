@@ -325,6 +325,8 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
                 if p.id_polaczenia.startswith("M-")
                 else "Ewidencja połączeń; dane przykładowe, bez potwierdzenia dostępności przewoźnika lub jednostki.",
                 "spozniony": spozniony,
+                "odleglosc_km": r.odleglosc_km,  # S22IT1S0P2-239
+                "zrodlo_odleglosci": r.zrodlo_odleglosci,
                 "rekomendowany": False,
                 "zgodny_z_preferencja": zgodny_transport(d, r.srodek_transportu),
             }

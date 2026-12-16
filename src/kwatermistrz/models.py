@@ -367,6 +367,9 @@ class Przejazd(Base):
     id_polaczenia: Mapped[str | None] = mapped_column(ForeignKey("polaczenie.id_polaczenia"))
     rekomendowany: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     uzasadnienie: Mapped[str | None] = mapped_column(Text)
+    # S22IT1S0P2-239: odległość trasy w km (szacunek z usługi mapowej albo wpisana ręcznie); None = do uzupełnienia
+    odleglosc_km: Mapped[int | None] = mapped_column(Integer)
+    zrodlo_odleglosci: Mapped[str | None] = mapped_column(String(120))
 
 
 class Zakwaterowanie(Base):
