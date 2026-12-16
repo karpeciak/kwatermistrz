@@ -166,7 +166,10 @@ az containerapp secret list -g kwatermistrz-rg -n kw-api --query "[].name" -o ts
 
 - **PKP PLK:** `https://pdp-api.plk-sa.pl`, nagłówek `X-API-Key`. Limit 500 zapytań/godz. i 5000/dobę na klucz –
   wspólny dla produkcji i testów lokalnych, jeśli zespół używa tego samego klucza. Stan klucza:
-  `GET /api/v1/apikey/info`.
+  `GET /api/v1/apikey/info`. Rozkład woła tylko `kw-api` (S22IT1S0P2-229, `rozklad_plk.py`) – agenci dostają
+  gotowe dane w komunikacie, więc `kw-agenci` nie potrzebuje tego sekretu. Bez klucza ekran wyszukiwania pokazuje
+  komunikat i odsyła do ręcznego dodania wariantu; wyniki są buforowane w procesie przez 10 minut, a `429`
+  daje czytelny komunikat. Adres API można zmienić zmienną `PLK_API_URL`.
 - **LiteAPI:** `https://api.liteapi.travel/v3.0`, nagłówek `X-API-Key`. Używamy tylko klucza **sandbox**
   (prefiks `sand_`): wyszukiwanie i ceny działają, rezerwacje nie są prawdziwe. Klucza produkcyjnego nie dodajemy.
 

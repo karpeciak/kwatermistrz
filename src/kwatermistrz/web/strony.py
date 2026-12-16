@@ -1,7 +1,6 @@
 """Interfejs użytkownika (`/app`) – strony generowane przez FastAPI (Jinja2) z HTMX do odświeżania fragmentów.
 
-Logowanie jest demonstracyjne: użytkownik wybiera żołnierza z listy, a jego identyfikator trafia do ciasteczka.
-Docelowe uwierzytelnianie (np. konto uczelniane / Entra ID) – osobna historyjka.
+Logowanie identyfikatorem i hasłem (S22IT1S0P2-176): reguły w `logowanie.py`, sesja w podpisanym ciasteczku.
 
 Strony do rozbudowy w historyjkach sprintu 1:
 - S22IT1S0P2-37 wniosek roboczy, -33 podsumowanie przed złożeniem → `nowy_wniosek.html`,
@@ -11,7 +10,7 @@ Strony do rozbudowy w historyjkach sprintu 1:
 - S22IT1S0P2-36, -20, -43 rozliczenie → `rozliczenie.html` (-43: przekazanie do weryfikacji i akceptacja).
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -28,7 +27,17 @@ from ..agents.koordynator import DECYZJA_SYNCHRONIZACJI, KONTROLA_STATUSU, Koord
 from ..agents.opoznienia import zlecenie_transportu
 from ..agents.zmiana_terminu import ostatnia_zmiana
 from ..agents.zmiana_w_podrozy import zmiany_uslug
-from ..api.organizacja import przyjmij_wariant, przyjmij_wybor
+from ..api.organizacja import (
+    DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    DOMYSLNA_PUNKTUALNOSC,
+    PolaczenieKolejoweIn,
+    delegacja_do_wyszukania,
+    propozycja_wyszukiwania,
+    przyjmij_polaczenie_kolejowe,
+    przyjmij_wariant,
+    przyjmij_wybor,
+    wyszukaj_polaczenia,
+)
 from ..api.rozliczenia import (
     KOMUNIKAT_PRZYJETY,
     KOMUNIKAT_ZATWIERDZONE,
@@ -50,7 +59,7 @@ from ..api.wnioski import (
     zapisz_wersje_robocza,
     zarejestruj_wniosek,
 )
-from ..api.zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, sprawdz_csrf
+from ..api.zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, konto_sesji, sprawdz_csrf
 from ..api.zatwierdzenia import (
     budzet_jednostki,
     decyzja_zbiorcza,
@@ -61,6 +70,8 @@ from ..api.zatwierdzenia import (
 from ..api.zolnierze import ZolnierzIn, zarejestruj_zolnierza
 from ..config import settings
 from ..db import godzina_lokalna, teraz
+from ..konta import MIN_DLUGOSC_HASLA
+from ..logowanie import BladLogowania, BladZmianyHasla, zaloguj_haslem, zmien_haslo
 from ..messaging import Broker, Komunikat
 from ..miejscowosci import BladMiejscowosci, ZrodloNiedostepne, szukaj_miejscowosci
 from ..models import (
@@ -68,6 +79,7 @@ from ..models import (
     Delegacja,
     DokumentKosztowy,
     Jednostka,
+    Konto,
     LogDecyzji,
     LogOperacji,
     Przedsiewziecie,
@@ -87,11 +99,13 @@ from ..podroze import (
     Kryterium,
     WariantPodrozyIn,
     WyborPodrozy,
+    czas_podrozy_z_przejazdow,
     decyzja_do_uzgodnienia,
     zestawienie,
+    zrodlo_czasu_podrozy,
 )
 from ..przynaleznosc import dostep_do_przynaleznosci, historia_przynaleznosci, zmien_jednostke
-from ..sesje import CIASTECZKO, CZAS_SESJI, odczytaj_sesje, token_csrf, utworz_sesje
+from ..sesje import CIASTECZKO, CZAS_SESJI, token_csrf, utworz_sesje
 from ..walidacja import parsuj_date, waliduj_wniosek
 
 KATALOG = Path(__file__).parent
@@ -203,14 +217,26 @@ szablony.env.globals["slownik_statusow"] = SLOWNIK_STATUSOW
 # ---------------------------------------------------------------- użytkownik
 
 
-def biezacy_uzytkownik(request: Request, s: Session = Depends(get_sesja)) -> Zolnierz:
-    id_zolnierza = odczytaj_sesje(request.cookies.get(CIASTECZKO), settings.session_secret.get_secret_value())
-    uzytkownik = s.get(Zolnierz, id_zolnierza) if id_zolnierza else None
-    if uzytkownik is None:
-        if request.headers.get("HX-Request", "").lower() == "true":
-            raise HTTPException(401, "Sesja wygasła. Zaloguj się ponownie.", headers={"HX-Redirect": "/app/logowanie"})
-        raise HTTPException(303, headers={"Location": "/app/logowanie"})
-    return uzytkownik
+def _przekieruj(request: Request, adres: str, komunikat: str) -> HTTPException:
+    if request.headers.get("HX-Request", "").lower() == "true":
+        return HTTPException(401, komunikat, headers={"HX-Redirect": adres})
+    return HTTPException(303, headers={"Location": adres})
+
+
+def biezace_konto(request: Request, s: Session = Depends(get_sesja)) -> Konto:
+    """Zalogowane konto, także przed zmianą hasła startowego."""
+    konto = konto_sesji(request, s)
+    if konto is None:
+        raise _przekieruj(request, "/app/logowanie", "Sesja wygasła. Zaloguj się ponownie.")
+    return konto
+
+
+def biezacy_uzytkownik(
+    request: Request, s: Session = Depends(get_sesja), konto: Konto = Depends(biezace_konto)
+) -> Zolnierz:
+    if konto.wymaga_zmiany_hasla:
+        raise _przekieruj(request, "/app/haslo", "Najpierw zmień hasło startowe.")
+    return s.get_one(Zolnierz, konto.id_zolnierza)
 
 
 @router.get("/miejscowosci", response_class=HTMLResponse)
@@ -255,24 +281,77 @@ def start():
 
 @router.get("/logowanie", response_class=HTMLResponse)
 def logowanie(request: Request, s: Session = Depends(get_sesja)):
-    zolnierze = s.scalars(select(Zolnierz).order_by(Zolnierz.id_zolnierza)).all()
-    return strona(request, s, "logowanie.html", zolnierze=zolnierze)
+    return strona(request, s, "logowanie.html")
 
 
-@router.post("/logowanie")
-def zaloguj(request: Request, id_zolnierza: str = Form(...), s: Session = Depends(get_sesja)):
-    if s.get(Zolnierz, id_zolnierza) is None:
-        raise HTTPException(404, "Nie ma takiego żołnierza")
-    odpowiedz = RedirectResponse("/app/pulpit", status_code=303)
+def _z_nowa_sesja(request: Request, konto: Konto, adres: str) -> RedirectResponse:
+    odpowiedz = RedirectResponse(adres, status_code=303)
+    # W Azure TLS kończy się na ingressie, a do aplikacji dochodzi HTTP z nagłówkiem X-Forwarded-Proto
+    https = "https" in (request.url.scheme, request.headers.get("x-forwarded-proto"))
     odpowiedz.set_cookie(
         CIASTECZKO,
-        utworz_sesje(id_zolnierza, settings.session_secret.get_secret_value()),
+        utworz_sesje(konto.id_zolnierza, konto.wersja_sesji, settings.session_secret.get_secret_value()),
         max_age=CZAS_SESJI,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=https,
     )
     return odpowiedz
+
+
+@router.post("/logowanie")
+def zaloguj(request: Request, login: str = Form(""), haslo: str = Form(""), s: Session = Depends(get_sesja)):
+    try:
+        konto = zaloguj_haslem(s, login, haslo)
+    except BladLogowania as e:
+        s.commit()  # licznik nieudanych prób
+        odpowiedz = strona(request, s, "logowanie.html", blad=str(e), login=login)
+        odpowiedz.status_code = 401
+        return odpowiedz
+    s.commit()
+    return _z_nowa_sesja(request, konto, "/app/haslo" if konto.wymaga_zmiany_hasla else "/app/pulpit")
+
+
+def _strona_hasla(request: Request, s: Session, konto: Konto, **kontekst):
+    return strona(
+        request,
+        s,
+        "haslo.html",
+        s.get_one(Zolnierz, konto.id_zolnierza),
+        wymuszona_zmiana=konto.wymaga_zmiany_hasla,
+        min_dlugosc=MIN_DLUGOSC_HASLA,
+        **kontekst,
+    )
+
+
+@router.get("/haslo", response_class=HTMLResponse)
+def formularz_hasla(
+    request: Request,
+    zmieniono: bool = False,
+    s: Session = Depends(get_sesja),
+    konto: Konto = Depends(biezace_konto),
+):
+    return _strona_hasla(request, s, konto, zmieniono=zmieniono and not konto.wymaga_zmiany_hasla)
+
+
+@router.post("/haslo")
+def zapisz_haslo(
+    request: Request,
+    obecne: str = Form(""),
+    nowe: str = Form(""),
+    powtorzone: str = Form(""),
+    s: Session = Depends(get_sesja),
+    konto: Konto = Depends(biezace_konto),
+):
+    try:
+        konto = zmien_haslo(s, konto.login, obecne, nowe, powtorzone)
+    except (BladLogowania, BladZmianyHasla) as e:
+        s.commit()  # licznik nieudanych prób
+        odpowiedz = _strona_hasla(request, s, konto, blad=str(e))
+        odpowiedz.status_code = 422
+        return odpowiedz
+    s.commit()  # przed odpowiedzią – następne żądanie przychodzi już z nową wersją sesji
+    return _z_nowa_sesja(request, konto, "/app/haslo?zmieniono=1")
 
 
 @router.post("/wyloguj")
@@ -405,6 +484,124 @@ async def uzupelnij_wariant(
             raise
         return widok_podrozy(
             id_delegacji, request, s, uzytkownik, status=e.status_code, dane_oferty=dane, blad=str(e.detail)
+        )
+    return RedirectResponse(f"/app/wnioski/{id_delegacji}/podroz?oferta={wariant.id_polaczenia}", status_code=303)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-229: rozkład PKP PLK
+
+
+def _kryteria_z_formularza(s: Session, d: Delegacja, pola) -> dict:
+    """Kryteria wyszukiwania z formularza; puste pola uzupełnia propozycja z delegacji (krok 2)."""
+    kierunek = pola.get("kierunek") if pola.get("kierunek") in ("Tam", "Powrót") else "Tam"
+    kryteria = propozycja_wyszukiwania(s, d, kierunek)
+    for pole in ("skad", "dokad"):
+        if str(pola.get(pole, "")).strip():
+            kryteria[pole] = " ".join(str(pola[pole]).split())
+    try:
+        if pola.get("data"):
+            kryteria["data"] = date.fromisoformat(str(pola["data"]))
+        if pola.get("od_godziny"):
+            kryteria["od_godziny"] = time.fromisoformat(str(pola["od_godziny"]))
+    except ValueError as e:
+        raise HTTPException(422, "Podaj poprawną datę i godzinę wyjazdu.") from e
+    return kryteria
+
+
+def widok_rozkladu(
+    request: Request,
+    s: Session,
+    uzytkownik: Zolnierz,
+    d: Delegacja,
+    kryteria: dict,
+    szukaj: bool,
+    blad: str | None = None,
+    status: int = 200,
+    dane_wyboru: dict | None = None,
+):
+    wynik, niedostepny = None, False
+    if szukaj:
+        try:
+            wynik = wyszukaj_polaczenia(s, d, kryteria)
+        except HTTPException as e:
+            blad, niedostepny = blad or str(e.detail), e.status_code == 503
+    odpowiedz = strona(
+        request,
+        s,
+        "rozklad_plk.html",
+        uzytkownik,
+        d=d,
+        kryteria=kryteria,
+        szukano=szukaj,
+        wynik=wynik,
+        blad=blad,
+        niedostepny=niedostepny,
+        # Data przejazdu może wykraczać poza termin delegacji (przegląd PO) – bez przycinania do dat delegacji
+        inne_dni=[kryteria["data"] + timedelta(days=i) for i in (-1, 1)],
+        moze_dodac_recznie=uzytkownik.id_zolnierza == d.id_zatwierdzajacego,
+        dane_wyboru=dane_wyboru or {},
+        klucz=str(uuid4()),
+        domyslna_punktualnosc=DOMYSLNA_PUNKTUALNOSC,
+        domyslna_ocena=DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    )
+    odpowiedz.status_code = status
+    return odpowiedz
+
+
+@router.get("/wnioski/{id_delegacji}/podroz/kolej", response_class=HTMLResponse)
+def rozklad_plk(
+    id_delegacji: str,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    """Wyszukiwanie połączeń w rozkładzie PKP PLK – delegowany lub osoba akceptująca."""
+    d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
+    pola = request.query_params
+    try:
+        kryteria = _kryteria_z_formularza(s, d, pola)
+    except HTTPException as e:
+        kryteria = propozycja_wyszukiwania(s, d, "Tam")
+        return widok_rozkladu(request, s, uzytkownik, d, kryteria, False, blad=str(e.detail), status=422)
+    return widok_rozkladu(request, s, uzytkownik, d, kryteria, szukaj=pola.get("szukaj") == "1")
+
+
+@router.post("/wnioski/{id_delegacji}/podroz/kolej", response_class=HTMLResponse)
+async def dodaj_z_rozkladu(
+    id_delegacji: str,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    formularz = await request.form()
+    sprawdz_csrf(request, formularz.get("csrf"))
+    d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
+    dane = {pole: str(formularz.get(pole, "")).strip() for pole in PolaczenieKolejoweIn.model_fields}
+    dane["koszt"] = dane["koszt"].replace(",", ".")
+    try:
+        kryteria = _kryteria_z_formularza(s, d, dane)
+    except HTTPException as e:
+        kryteria = propozycja_wyszukiwania(s, d, "Tam")
+        return widok_rozkladu(request, s, uzytkownik, d, kryteria, False, blad=str(e.detail), status=422)
+    try:
+        wybor = PolaczenieKolejoweIn.model_validate({k: v for k, v in dane.items() if v != ""})
+        wariant = await przyjmij_polaczenie_kolejowe(s, broker, id_delegacji, uzytkownik, wybor)
+    except ValidationError as e:
+        loc = e.errors()[0]["loc"]
+        etykiety = {
+            "koszt": "cena biletu (nieujemna kwota, do dwóch miejsc po przecinku)",
+            "punktualnosc": "punktualność (0–100%)",
+            "ocena_bezpieczenstwa": "ocena bezpieczeństwa (1–5)",
+            "klucz": "identyfikator formularza (odśwież stronę)",
+        }
+        blad = "Sprawdź pole: " + etykiety.get(str(loc[0]) if loc else "", "dane połączenia (wyszukaj ponownie)") + "."
+        return widok_rozkladu(request, s, uzytkownik, d, kryteria, True, status=422, dane_wyboru=dane, blad=blad)
+    except HTTPException as e:
+        if e.status_code not in (409, 422, 503):
+            raise
+        return widok_rozkladu(
+            request, s, uzytkownik, d, kryteria, False, blad=str(e.detail), status=e.status_code, dane_wyboru=dane
         )
     return RedirectResponse(f"/app/wnioski/{id_delegacji}/podroz?oferta={wariant.id_polaczenia}", status_code=303)
 
@@ -1158,7 +1355,21 @@ def dane_rozliczenia(s: Session, id_delegacji: str, uzytkownik: Zolnierz, podgla
             .order_by(DokumentKosztowy.id_dokumentu)
         ).all()
         korekty = korekty_rozliczenia(s, rozliczenie)
-    return {"d": d, "rozliczenie": rozliczenie, "dokumenty": dokumenty, "korekty": korekty}
+    # S22IT1S0P2-242: podpowiedź czasu podróży z godzin wybranych przejazdów i jego źródło
+    czas = czas_podrozy_z_przejazdow(s, d)
+    zrodlo = (
+        zrodlo_czasu_podrozy(czas, rozliczenie.faktyczny_wyjazd, rozliczenie.faktyczny_powrot)
+        if rozliczenie is not None and rozliczenie.faktyczny_wyjazd and rozliczenie.faktyczny_powrot
+        else None
+    )
+    return {
+        "d": d,
+        "rozliczenie": rozliczenie,
+        "dokumenty": dokumenty,
+        "korekty": korekty,
+        "czas_z_przejazdow": czas,
+        "zrodlo_czasu": zrodlo,
+    }
 
 
 @router.get("/wnioski/{id_delegacji}/rozliczenie", response_class=HTMLResponse)
@@ -1215,8 +1426,11 @@ async def zapisz_podroz_w_interfejsie(
 ):
     """S22IT1S0P2-60, -61: czas podróży i świadczenia → wyliczenie należności przez Agenta Rozliczeń."""
     kontekst = dane_rozliczenia(s, id_delegacji, uzytkownik)
+    czas = kontekst["czas_z_przejazdow"]
     try:
-        wyjazd, powrot = datetime.fromisoformat(faktyczny_wyjazd), datetime.fromisoformat(faktyczny_powrot)
+        # S22IT1S0P2-242: puste pole = godzina z wybranego przejazdu
+        wyjazd = datetime.fromisoformat(faktyczny_wyjazd) if faktyczny_wyjazd.strip() else czas["wyjazd"]
+        powrot = datetime.fromisoformat(faktyczny_powrot) if faktyczny_powrot.strip() else czas["powrot"]
     except ValueError:
         wyjazd = powrot = None
     posilki = {"śniadanie": sniadania, "obiad": obiady, "kolacja": kolacje}

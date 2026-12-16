@@ -34,14 +34,17 @@ from ..models import (
 )
 from ..podroze import (
     BladPodrozy,
-    WariantPodrozyIn,
+    WariantRozkladuIn,
     WyborPodrozy,
+    granice_przejazdu,
     nazwa_miejscowosci,
     ocena,
+    powod_blokady_przejazdu,
     przejazdy,
     sprawdz_decyzje,
     sprawdz_dodanie_wariantu,
     termin,
+    wariant_z_komunikatu,
     zestawienie,
     zgodny_transport,
 )
@@ -227,16 +230,36 @@ class AgentTransportu(Agent):
 
     def dodaj_wariant(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
         d = zablokuj_delegacje(s, k.id_delegacji)
-        if not d.id_zatwierdzajacego or k.dane.get("id_osoby") != d.id_zatwierdzajacego:
-            raise BladProcesu("Ofertę może dodać osoba akceptująca podróż")
+        z_rozkladu = "zrodlo_rozkladu" in k.dane
+        # S22IT1S0P2-229: połączenie z rozkładu PKP PLK może dodać także delegowany
+        uprawnieni = {d.id_zatwierdzajacego} | ({d.id_zolnierza} if z_rozkladu else set())
+        if k.dane.get("id_osoby") not in uprawnieni - {None}:
+            raise BladProcesu(
+                "Połączenie z rozkładu może dodać delegowany lub osoba akceptująca podróż"
+                if z_rozkladu
+                else "Ofertę może dodać osoba akceptująca podróż"
+            )
         try:
-            w = WariantPodrozyIn.model_validate({p: v for p, v in k.dane.items() if p != "id_osoby"})
+            w = wariant_z_komunikatu(k.dane)
+            jednostka = jednostka_delegacji(s, d)
+            if jednostka is None:
+                raise BladProcesu("Brak jednostki wnioskodawcy")
+            skad, dokad = jednostka.miejscowosc, d.miejsce_docelowe
+            data = d.data_wyjazdu
+            if w.kierunek == "Powrót":
+                skad, dokad, data = dokad, skad, d.data_powrotu
+            numer_kursu = None
+            if isinstance(w, WariantRozkladuIn):
+                skad, dokad, data, numer_kursu = w.skad, w.dokad, w.data_przejazdu, w.numer_kursu
+            powod = f"Źródło: {w.zrodlo}\nDodał: {k.dane['id_osoby']}"
             istniejacy = s.scalar(select(Przejazd).where(Przejazd.id_polaczenia == w.id_polaczenia))
             if istniejacy:
                 p = s.get(Polaczenie, w.id_polaczenia)
                 if (
                     istniejacy.id_delegacji != d.id_delegacji
                     or istniejacy.kierunek != w.kierunek
+                    or istniejacy.data_przejazdu != data
+                    or istniejacy.numer_kursu != numer_kursu
                     or p.przewoznik != w.przewoznik
                     or p.srodek_transportu != w.srodek_transportu
                     or p.godzina_odjazdu != w.godzina_odjazdu
@@ -245,21 +268,21 @@ class AgentTransportu(Agent):
                     or p.liczba_przesiadek != w.liczba_przesiadek
                     or p.punktualnosc != float(w.punktualnosc / 100)
                     or p.ocena_bezpieczenstwa != w.ocena_bezpieczenstwa
-                    or istniejacy.powod_zmiany != f"Źródło: {w.zrodlo}\nDodał: {k.dane['id_osoby']}"
+                    or istniejacy.powod_zmiany != powod
                 ):
                     raise BladPodrozy("Klucz oferty został już wykorzystany dla innych danych")
                 ktx.opis = "Oferta już zapisana — pominięto ponowienie"
                 return
             sprawdz_dodanie_wariantu(s, d)
+            if numer_kursu is not None:
+                odjazd = datetime.combine(data, w.godzina_odjazdu)
+                blokada = powod_blokady_przejazdu(
+                    granice_przejazdu(s, d), w.kierunek, odjazd, odjazd + timedelta(minutes=w.czas_min)
+                )
+                if blokada:
+                    raise BladPodrozy(blokada)
         except (ValidationError, BladPodrozy) as e:
             raise BladProcesu(str(e)) from e
-        jednostka = jednostka_delegacji(s, d)
-        if jednostka is None:
-            raise BladProcesu("Brak jednostki wnioskodawcy")
-        skad, dokad = jednostka.miejscowosc, d.miejsce_docelowe
-        data = d.data_wyjazdu
-        if w.kierunek == "Powrót":
-            skad, dokad, data = dokad, skad, d.data_powrotu
         przyjazd = datetime.combine(data, w.godzina_odjazdu) + timedelta(minutes=w.czas_min)
         s.add(
             Polaczenie(
@@ -285,11 +308,14 @@ class AgentTransportu(Agent):
                 data_przejazdu=data,
                 id_polaczenia=w.id_polaczenia,
                 srodek_transportu=w.srodek_transportu,
+                numer_kursu=numer_kursu,
                 koszt=w.koszt,
                 koszt_indywidualny=w.koszt,
                 status=StatusRezerwacji.PROPOZYCJA,
-                uzasadnienie="Oferta wprowadzona przez osobę akceptującą do porównania",
-                powod_zmiany=f"Źródło: {w.zrodlo}\nDodał: {k.dane['id_osoby']}",
+                uzasadnienie="Połączenie z rozkładu PKP PLK dodane do porównania; cenę podał dodający"
+                if numer_kursu
+                else "Oferta wprowadzona przez osobę akceptującą do porównania",
+                powod_zmiany=powod,
             )
         )
         s.flush()

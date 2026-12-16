@@ -1,0 +1,96 @@
+{% extends "baza.html" %}
+{% block tytul %}Połączenia kolejowe – {{ d.id_delegacji }}{% endblock %}
+{% block tresc %}
+{# S22IT1S0P2-229: wyszukiwanie połączeń w rozkładzie PKP PLK i dodanie do delegacji #}
+<p class="okruszki"><a href="/app/podroze">Podróże</a> / <a href="/app/wnioski/{{ d.id_delegacji }}">{{ d.id_delegacji }}</a> / <a href="/app/wnioski/{{ d.id_delegacji }}/podroz">Wybór wariantu podróży</a></p>
+<div class="naglowek-strony">
+  <div><h2>Połączenia kolejowe z rozkładu PKP PLK</h2>
+    <p>Termin delegacji: {{ d.data_wyjazdu.strftime('%d.%m.%Y') }}–{{ d.data_powrotu.strftime('%d.%m.%Y') }}</p></div>
+</div>
+
+{% if blad %}
+<section class="bledy" role="alert" data-komunikat-glowny>
+  <strong>{{ 'Rozkład niedostępny' if niedostepny else 'Sprawdź dane' }}</strong><p>{{ blad }}</p>
+  {% if niedostepny %}
+  <p><a href="?kierunek={{ kryteria.kierunek }}&skad={{ kryteria.skad | urlencode }}&dokad={{ kryteria.dokad | urlencode }}&data={{ kryteria.data.isoformat() }}{% if kryteria.od_godziny %}&od_godziny={{ kryteria.od_godziny.strftime('%H:%M') }}{% endif %}&szukaj=1">Ponów wyszukiwanie</a>
+  {% if moze_dodac_recznie %} · <a href="/app/wnioski/{{ d.id_delegacji }}/podroz#dodaj-oferte">Dodaj wariant ręcznie</a>{% else %} · Wariant ręcznie może dodać osoba akceptująca podróż.{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<form method="get" class="wyszukiwanie-rozkladu">
+  <input type="hidden" name="szukaj" value="1">
+  <div class="grid">
+    <label>Kierunek<select name="kierunek">
+      {% for k in ["Tam", "Powrót"] %}<option value="{{ k }}" {% if kryteria.kierunek == k %}selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select></label>
+    <label>Stacja początkowa<input name="skad" maxlength="80" required value="{{ kryteria.skad }}"></label>
+    <label>Stacja docelowa<input name="dokad" maxlength="80" required value="{{ kryteria.dokad }}"></label>
+  </div>
+  <div class="grid">
+    <label>Data wyjazdu<input type="date" name="data" required value="{{ kryteria.data.isoformat() }}"></label>
+    <label>Odjazd nie wcześniej niż <small>(opcjonalnie)</small><input type="time" name="od_godziny" value="{{ kryteria.od_godziny.strftime('%H:%M') if kryteria.od_godziny else '' }}"></label>
+  </div>
+  <p><small>Zamiast nazwy miasta możesz wpisać konkretną stację, np. „Warszawa Centralna”. Przy nazwie miasta trasa kończy się na ostatniej stacji w tym mieście, więc czas przejazdu może wyjść dłuższy.</small></p>
+  <p><small>Stacje i datę zaproponowano na podstawie miejscowości jednostki, miejsca przedsięwzięcia i terminu delegacji. Przejazd może wypaść poza terminem delegacji, np. dzień wcześniej.
+    Propozycja dla kierunku: <a href="?kierunek=Tam">tam</a> · <a href="?kierunek=Powrót">powrót</a>.</small></p>
+  <button type="submit">Szukaj połączeń</button>
+</form>
+
+{% if wynik %}
+<section aria-labelledby="wyniki-rozkladu">
+  <h3 id="wyniki-rozkladu">{{ kryteria.kierunek }}: {{ kryteria.skad }} → {{ kryteria.dokad }}, {{ kryteria.data.strftime('%d.%m.%Y') }}</h3>
+  <p>Warunek dodania: {{ 'przyjazd' if kryteria.kierunek == 'Tam' else 'odjazd' }} nie {{ wynik.granica.opis }}.</p>
+  {% if not wynik.polaczenia %}
+  <section class="komunikat ostrzezenie" role="status">
+    <strong>Brak połączeń dla podanych kryteriów</strong>
+    <p>Rozkład nie zawiera bezpośredniego pociągu na tej trasie{% if kryteria.od_godziny %} po {{ kryteria.od_godziny.strftime('%H:%M') }}{% endif %}. Zmień godzinę, datę albo stacje.</p>
+    {% if inne_dni or kryteria.od_godziny %}<p>
+      {% for dzien in inne_dni %}<a href="?kierunek={{ kryteria.kierunek }}&skad={{ kryteria.skad | urlencode }}&dokad={{ kryteria.dokad | urlencode }}&data={{ dzien.isoformat() }}&szukaj=1">Szukaj {{ dzien.strftime('%d.%m.%Y') }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+      {% if kryteria.od_godziny %}{% if inne_dni %} · {% endif %}<a href="?kierunek={{ kryteria.kierunek }}&skad={{ kryteria.skad | urlencode }}&dokad={{ kryteria.dokad | urlencode }}&data={{ kryteria.data.isoformat() }}&szukaj=1">Cały dzień</a>{% endif %}
+    </p>{% endif %}
+  </section>
+  {% endif %}
+  {% for p in wynik.polaczenia %}
+  <article class="wariant{% if p.zgodny_z_terminem == false %} wariant-niedostepny{% endif %}">
+    <div class="wariant-opis">
+      <span class="wariant-naglowek"><strong>{{ p.numer_pociagu }}{% if p.nazwa %} „{{ p.nazwa }}”{% endif %}</strong><span>{{ p.przewoznik }}</span></span>
+      <span>{{ p.odjazd.strftime('%H:%M') }} {{ p.stacja_odjazdu }}{% if p.peron %} (peron {{ p.peron }}){% endif %} → {{ p.przyjazd.strftime('%H:%M') }} {{ p.stacja_przyjazdu }}</span>
+      <small>{{ p.czas_min // 60 }} h {{ '%02d' | format(p.czas_min % 60) }} min · bez przesiadek{% if p.przyjazd.date() != p.odjazd.date() %} · przyjazd {{ p.przyjazd.strftime('%d.%m.%Y') }}{% endif %}</small>
+      {% if p.powod_blokady %}<small class="blad">Nie można dodać: {{ p.powod_blokady }}</small>
+      {% elif kryteria.kierunek == 'Tam' %}<small class="etykieta">Zdąży na rozpoczęcie</small>
+      {% else %}<small class="etykieta">Odjazd po zakończeniu</small>{% endif %}
+      {% if p.poza_terminem_delegacji %}<small>Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m.%Y') }}) – ta doba zostanie uwzględniona w rozliczeniu, bo czas podróży liczymy z godzin wybranych przejazdów.</small>{% endif %}
+    </div>
+    {% if p.powod_blokady %}
+    <p><button type="button" disabled title="{{ p.powod_blokady }}">Dodaj do delegacji</button></p>
+    {% else %}
+    <details {% if dane_wyboru.get('id_kursu') == p.id_kursu %}open{% endif %}><summary>Dodaj do delegacji</summary>
+      <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="klucz" value="{{ dane_wyboru.get('klucz') if dane_wyboru.get('id_kursu') == p.id_kursu and dane_wyboru.get('klucz') else klucz ~ '' }}">
+        <input type="hidden" name="kierunek" value="{{ kryteria.kierunek }}">
+        <input type="hidden" name="skad" value="{{ kryteria.skad }}">
+        <input type="hidden" name="dokad" value="{{ kryteria.dokad }}">
+        <input type="hidden" name="data" value="{{ kryteria.data.isoformat() }}">
+        <input type="hidden" name="id_kursu" value="{{ p.id_kursu }}">
+        <label>Cena biletu jednej osoby w zł <small>(rozkład nie podaje cen)</small>
+          <input type="number" name="koszt" min="0" step="0.01" required inputmode="decimal" value="{{ dane_wyboru.get('koszt', '') if dane_wyboru.get('id_kursu') == p.id_kursu else '' }}"></label>
+        <div class="grid">
+          <label>Punktualność w % <small>(szacunek)</small><input type="number" name="punktualnosc" min="0" max="100" step="0.01" required value="{{ dane_wyboru.get('punktualnosc') or domyslna_punktualnosc if dane_wyboru.get('id_kursu') == p.id_kursu else domyslna_punktualnosc }}"></label>
+          <label>Ocena bezpieczeństwa (1–5)<input type="number" name="ocena_bezpieczenstwa" min="1" max="5" required value="{{ dane_wyboru.get('ocena_bezpieczenstwa') or domyslna_ocena if dane_wyboru.get('id_kursu') == p.id_kursu else domyslna_ocena }}"></label>
+        </div>
+        <button type="submit">Dodaj połączenie do delegacji</button>
+      </form>
+    </details>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+<details class="panel-dodatkowy"><summary>Źródło danych</summary>
+  <p>Połączenia pochodzą z rozkładu planowego PKP PLK (Otwarte Dane Kolejowe). Wyszukiwanie pokazuje pociągi bezpośrednie między wskazanymi stacjami.</p>
+  <p>System nie kupuje ani nie rezerwuje biletów. Cenę biletu podaje dodający; po dodaniu połączenie trafia do porównania wariantów z oznaczeniem źródła „rozkład PKP PLK”.</p>
+</details>
+{% endblock %}

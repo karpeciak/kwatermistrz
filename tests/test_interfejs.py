@@ -1,4 +1,4 @@
-"""Interfejs /app: logowanie demonstracyjne, złożenie wniosku, podgląd statusu, decyzja przełożonego."""
+"""Interfejs /app: logowanie, złożenie wniosku, podgląd statusu, decyzja przełożonego."""
 
 import asyncio
 from datetime import timedelta
@@ -32,7 +32,7 @@ def test_bez_logowania_przekierowuje_do_logowania(klient):
     assert klient.get("/").headers["location"] == "/app"
     r = klient.get("/app/pulpit")
     assert r.status_code == 303 and r.headers["location"] == "/app/logowanie"
-    assert "ZOL-003" in klient.get("/app/logowanie").text
+    assert "ZOL-003" not in klient.get("/app/logowanie").text  # S22IT1S0P2-176: bez listy żołnierzy
 
 
 def test_pelny_scenariusz_wniosku_w_interfejsie(klient, broker):

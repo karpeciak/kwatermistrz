@@ -75,6 +75,15 @@ docker compose up --build
 - API i dokumentacja: http://localhost:8000/docs
 - panel RabbitMQ: http://localhost:15672 (guest / guest)
 
+Do logowania potrzebujesz kont. Załóż je raz na swojej bazie – hasła startowe zobaczysz tylko w terminalu:
+
+```bash
+docker compose exec api kwatermistrz-konta startowe       # konta dla wszystkich żołnierzy
+docker compose exec api kwatermistrz-konta reset ZOL-003  # nowe hasło, gdy zapomnisz
+```
+
+Loginem jest identyfikator żołnierza, np. `ZOL-003`. W testach użyj `zaloguj_z_csrf` z `tests/pomoc_sesji.py`.
+
 Praca nad jednym agentem – usługi w Dockerze, agent uruchomiony z Twojego środowiska (zmiany w kodzie bez
 przebudowy obrazu):
 

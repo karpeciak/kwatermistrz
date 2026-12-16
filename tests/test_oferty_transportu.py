@@ -110,7 +110,7 @@ def rekomendowane(s, ident):
 
 def request_form(data=None, csrf=True):
     klucz = settings.session_secret.get_secret_value()
-    token = utworz_sesje("ZOL-001", klucz)
+    token = utworz_sesje("ZOL-001", 1, klucz)
     fields = dict(data or {})
     if csrf:
         fields["csrf"] = token_csrf(token, klucz)
