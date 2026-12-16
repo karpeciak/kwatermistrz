@@ -1,7 +1,6 @@
 """Interfejs użytkownika (`/app`) – strony generowane przez FastAPI (Jinja2) z HTMX do odświeżania fragmentów.
 
-Logowanie jest demonstracyjne: użytkownik wybiera żołnierza z listy, a jego identyfikator trafia do ciasteczka.
-Docelowe uwierzytelnianie (np. konto uczelniane / Entra ID) – osobna historyjka.
+Logowanie identyfikatorem i hasłem (S22IT1S0P2-176): reguły w `logowanie.py`, sesja w podpisanym ciasteczku.
 
 Strony do rozbudowy w historyjkach sprintu 1:
 - S22IT1S0P2-37 wniosek roboczy, -33 podsumowanie przed złożeniem → `nowy_wniosek.html`,
@@ -60,7 +59,7 @@ from ..api.wnioski import (
     zapisz_wersje_robocza,
     zarejestruj_wniosek,
 )
-from ..api.zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, sprawdz_csrf
+from ..api.zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, konto_sesji, sprawdz_csrf
 from ..api.zatwierdzenia import (
     budzet_jednostki,
     decyzja_zbiorcza,
@@ -71,6 +70,8 @@ from ..api.zatwierdzenia import (
 from ..api.zolnierze import ZolnierzIn, zarejestruj_zolnierza
 from ..config import settings
 from ..db import godzina_lokalna, teraz
+from ..konta import MIN_DLUGOSC_HASLA
+from ..logowanie import BladLogowania, BladZmianyHasla, zaloguj_haslem, zmien_haslo
 from ..messaging import Broker, Komunikat
 from ..miejscowosci import BladMiejscowosci, ZrodloNiedostepne, szukaj_miejscowosci
 from ..models import (
@@ -78,6 +79,7 @@ from ..models import (
     Delegacja,
     DokumentKosztowy,
     Jednostka,
+    Konto,
     LogDecyzji,
     LogOperacji,
     Przedsiewziecie,
@@ -101,7 +103,7 @@ from ..podroze import (
     zestawienie,
 )
 from ..przynaleznosc import dostep_do_przynaleznosci, historia_przynaleznosci, zmien_jednostke
-from ..sesje import CIASTECZKO, CZAS_SESJI, odczytaj_sesje, token_csrf, utworz_sesje
+from ..sesje import CIASTECZKO, CZAS_SESJI, token_csrf, utworz_sesje
 from ..walidacja import parsuj_date, waliduj_wniosek
 
 KATALOG = Path(__file__).parent
@@ -213,14 +215,26 @@ szablony.env.globals["slownik_statusow"] = SLOWNIK_STATUSOW
 # ---------------------------------------------------------------- użytkownik
 
 
-def biezacy_uzytkownik(request: Request, s: Session = Depends(get_sesja)) -> Zolnierz:
-    id_zolnierza = odczytaj_sesje(request.cookies.get(CIASTECZKO), settings.session_secret.get_secret_value())
-    uzytkownik = s.get(Zolnierz, id_zolnierza) if id_zolnierza else None
-    if uzytkownik is None:
-        if request.headers.get("HX-Request", "").lower() == "true":
-            raise HTTPException(401, "Sesja wygasła. Zaloguj się ponownie.", headers={"HX-Redirect": "/app/logowanie"})
-        raise HTTPException(303, headers={"Location": "/app/logowanie"})
-    return uzytkownik
+def _przekieruj(request: Request, adres: str, komunikat: str) -> HTTPException:
+    if request.headers.get("HX-Request", "").lower() == "true":
+        return HTTPException(401, komunikat, headers={"HX-Redirect": adres})
+    return HTTPException(303, headers={"Location": adres})
+
+
+def biezace_konto(request: Request, s: Session = Depends(get_sesja)) -> Konto:
+    """Zalogowane konto, także przed zmianą hasła startowego."""
+    konto = konto_sesji(request, s)
+    if konto is None:
+        raise _przekieruj(request, "/app/logowanie", "Sesja wygasła. Zaloguj się ponownie.")
+    return konto
+
+
+def biezacy_uzytkownik(
+    request: Request, s: Session = Depends(get_sesja), konto: Konto = Depends(biezace_konto)
+) -> Zolnierz:
+    if konto.wymaga_zmiany_hasla:
+        raise _przekieruj(request, "/app/haslo", "Najpierw zmień hasło startowe.")
+    return s.get_one(Zolnierz, konto.id_zolnierza)
 
 
 @router.get("/miejscowosci", response_class=HTMLResponse)
@@ -265,24 +279,77 @@ def start():
 
 @router.get("/logowanie", response_class=HTMLResponse)
 def logowanie(request: Request, s: Session = Depends(get_sesja)):
-    zolnierze = s.scalars(select(Zolnierz).order_by(Zolnierz.id_zolnierza)).all()
-    return strona(request, s, "logowanie.html", zolnierze=zolnierze)
+    return strona(request, s, "logowanie.html")
 
 
-@router.post("/logowanie")
-def zaloguj(request: Request, id_zolnierza: str = Form(...), s: Session = Depends(get_sesja)):
-    if s.get(Zolnierz, id_zolnierza) is None:
-        raise HTTPException(404, "Nie ma takiego żołnierza")
-    odpowiedz = RedirectResponse("/app/pulpit", status_code=303)
+def _z_nowa_sesja(request: Request, konto: Konto, adres: str) -> RedirectResponse:
+    odpowiedz = RedirectResponse(adres, status_code=303)
+    # W Azure TLS kończy się na ingressie, a do aplikacji dochodzi HTTP z nagłówkiem X-Forwarded-Proto
+    https = "https" in (request.url.scheme, request.headers.get("x-forwarded-proto"))
     odpowiedz.set_cookie(
         CIASTECZKO,
-        utworz_sesje(id_zolnierza, settings.session_secret.get_secret_value()),
+        utworz_sesje(konto.id_zolnierza, konto.wersja_sesji, settings.session_secret.get_secret_value()),
         max_age=CZAS_SESJI,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=https,
     )
     return odpowiedz
+
+
+@router.post("/logowanie")
+def zaloguj(request: Request, login: str = Form(""), haslo: str = Form(""), s: Session = Depends(get_sesja)):
+    try:
+        konto = zaloguj_haslem(s, login, haslo)
+    except BladLogowania as e:
+        s.commit()  # licznik nieudanych prób
+        odpowiedz = strona(request, s, "logowanie.html", blad=str(e), login=login)
+        odpowiedz.status_code = 401
+        return odpowiedz
+    s.commit()
+    return _z_nowa_sesja(request, konto, "/app/haslo" if konto.wymaga_zmiany_hasla else "/app/pulpit")
+
+
+def _strona_hasla(request: Request, s: Session, konto: Konto, **kontekst):
+    return strona(
+        request,
+        s,
+        "haslo.html",
+        s.get_one(Zolnierz, konto.id_zolnierza),
+        wymuszona_zmiana=konto.wymaga_zmiany_hasla,
+        min_dlugosc=MIN_DLUGOSC_HASLA,
+        **kontekst,
+    )
+
+
+@router.get("/haslo", response_class=HTMLResponse)
+def formularz_hasla(
+    request: Request,
+    zmieniono: bool = False,
+    s: Session = Depends(get_sesja),
+    konto: Konto = Depends(biezace_konto),
+):
+    return _strona_hasla(request, s, konto, zmieniono=zmieniono and not konto.wymaga_zmiany_hasla)
+
+
+@router.post("/haslo")
+def zapisz_haslo(
+    request: Request,
+    obecne: str = Form(""),
+    nowe: str = Form(""),
+    powtorzone: str = Form(""),
+    s: Session = Depends(get_sesja),
+    konto: Konto = Depends(biezace_konto),
+):
+    try:
+        konto = zmien_haslo(s, konto.login, obecne, nowe, powtorzone)
+    except (BladLogowania, BladZmianyHasla) as e:
+        s.commit()  # licznik nieudanych prób
+        odpowiedz = _strona_hasla(request, s, konto, blad=str(e))
+        odpowiedz.status_code = 422
+        return odpowiedz
+    s.commit()  # przed odpowiedzią – następne żądanie przychodzi już z nową wersją sesji
+    return _z_nowa_sesja(request, konto, "/app/haslo?zmieniono=1")
 
 
 @router.post("/wyloguj")

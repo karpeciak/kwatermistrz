@@ -15,9 +15,10 @@ do rozliczenia należności. Projekt zespołowy S22IT1S0P2 (WAT), Product Owner:
 | Administrować środowiskiem w Azure (logi, wersje, koszty, odtworzenie) | [infra/azure.md](infra/azure.md) |
 | Historyjki i backlog | Jira, tablica S22IT1S0P2 |
 
-Wersja online odpowiada gałęzi `main` i aktualizuje się automatycznie po scaleniu pull requesta. Logowanie w aplikacji
-jest demonstracyjne (wybór osoby, bez hasła): wnioskodawca – np. **por. Magdalena Szewczyk (ZOL-003)**,
-przełożony zatwierdzający – **ppłk Michał Stępień (ZOL-001)**. Po dłuższej przerwie pierwsze wejście trwa
+Wersja online odpowiada gałęzi `main` i aktualizuje się automatycznie po scaleniu pull requesta. Logujesz się
+identyfikatorem żołnierza i hasłem: wnioskodawca – np. **por. Magdalena Szewczyk (`ZOL-003`)**, przełożony
+zatwierdzający – **ppłk Michał Stępień (`ZOL-001`)**. Hasło startowe dostajesz prywatnie od PO, a przy pierwszym
+logowaniu ustawiasz własne (co najmniej 12 znaków). Po dłuższej przerwie pierwsze wejście trwa
 kilka–kilkanaście sekund.
 
 ## Jak to działa

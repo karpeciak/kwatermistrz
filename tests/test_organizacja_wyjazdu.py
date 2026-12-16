@@ -10,12 +10,12 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj, zaloguj_z_csrf
 from sqlalchemy import select
 
 from kwatermistrz.agents import AGENCI
 from kwatermistrz.agents.rezerwacja import TYP_DECYZJI
 from kwatermistrz.api.main import app, get_broker
-from kwatermistrz.config import settings
 from kwatermistrz.db import sesja
 from kwatermistrz.messaging import Typ
 from kwatermistrz.models import (
@@ -29,7 +29,6 @@ from kwatermistrz.models import (
     StatusRezerwacji,
     Zakwaterowanie,
 )
-from kwatermistrz.sesje import CIASTECZKO, token_csrf
 
 DEL = "DEL-ORG-1"
 
@@ -38,8 +37,7 @@ DEL = "DEL-ORG-1"
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
     with TestClient(app, follow_redirects=False) as c:
-        c.post("/app/logowanie", data={"id_zolnierza": "ZOL-003"})
-        c.headers["X-CSRF-Token"] = token_csrf(c.cookies[CIASTECZKO], settings.session_secret.get_secret_value())
+        zaloguj_z_csrf(c)
         yield c
     app.dependency_overrides.clear()
 
@@ -296,7 +294,7 @@ def test_dostep_tylko_dla_delegowanego_na_etapie_organizacji(klient):
     strona = klient.get(f"/app/wnioski/{DEL}").text
     assert "Organizacja wyjazdu" in strona and f"/app/wnioski/{DEL}/zakwaterowanie" in strona
 
-    klient.post("/app/logowanie", data={"id_zolnierza": "ZOL-004"})
+    zaloguj(klient, "ZOL-004")
     assert klient.get(f"/app/wnioski/{DEL}/przejazd").status_code == 404
     assert klient.get(f"/app/wnioski/{DEL}/zakwaterowanie").status_code == 404
 

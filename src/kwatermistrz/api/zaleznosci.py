@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import sesja
 from ..messaging import Broker
-from ..models import Delegacja, Zolnierz
+from ..models import Delegacja, Konto, Zolnierz
 from ..sesje import CIASTECZKO, odczytaj_sesje, poprawny_csrf
 
 
@@ -28,12 +28,22 @@ def pobierz_delegacje(s: Session, id_delegacji: str) -> Delegacja:
     return d
 
 
+def konto_sesji(request: Request, s: Session) -> Konto | None:
+    """Konto z ważnej sesji. Nieaktywne konto albo starsza wersja sesji = brak dostępu (S22IT1S0P2-176)."""
+    dane = odczytaj_sesje(request.cookies.get(CIASTECZKO), settings.session_secret.get_secret_value())
+    konto = s.get(Konto, dane.id_zolnierza) if dane else None
+    if konto is None or not konto.aktywne or konto.wersja_sesji != dane.wersja:
+        return None
+    return konto
+
+
 def uzytkownik_sesji(request: Request, s: Session = Depends(get_sesja)) -> Zolnierz:
-    osoba = odczytaj_sesje(request.cookies.get(CIASTECZKO), settings.session_secret.get_secret_value())
-    u = s.get(Zolnierz, osoba) if osoba else None
-    if u is None:
+    konto = konto_sesji(request, s)
+    if konto is None:
         raise HTTPException(401, "Zaloguj się w /app/logowanie")
-    return u
+    if konto.wymaga_zmiany_hasla:
+        raise HTTPException(403, "Zmień hasło startowe w /app/haslo")
+    return s.get_one(Zolnierz, konto.id_zolnierza)
 
 
 def sprawdz_csrf(request: Request, token: str | None) -> None:
@@ -47,7 +57,7 @@ async def chron_formularze(request: Request) -> None:
     """Wspólna ochrona zapisów przez zalogowane formularze /app, także HTMX.
 
     Brak sesji obsługuje zależność uwierzytelnienia konkretnego endpointu.
-    Logowanie demonstracyjne nie wymaga wcześniejszego zalogowania.
+    Logowanie nie wymaga wcześniejszej sesji.
     """
     if request.method in {"GET", "HEAD", "OPTIONS"} or request.url.path == "/app/logowanie":
         return
