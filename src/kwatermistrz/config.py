@@ -30,5 +30,9 @@ class Settings(BaseSettings):
     klucz_api_zakwaterowania: SecretStr | None = None
     klucz_api_organizatora: SecretStr | None = None
 
+    # S22IT1S0P2-229: Otwarte Dane Kolejowe PKP PLK (klucz w nagłówku X-API-Key, w Azure sekret klucz-api-plk)
+    plk_api_url: str = "https://pdp-api.plk-sa.pl"
+    klucz_api_plk: SecretStr | None = None
+
 
 settings = Settings()
