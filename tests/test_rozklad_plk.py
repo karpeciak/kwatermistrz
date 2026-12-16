@@ -32,13 +32,13 @@ from kwatermistrz.config import settings
 from kwatermistrz.db import sesja
 from kwatermistrz.messaging import Komunikat, Typ
 from kwatermistrz.models import Delegacja, LogDecyzji, Polaczenie, Przejazd, StatusRezerwacji, Zolnierz
-from kwatermistrz.podroze import zestawienie
+from kwatermistrz.podroze import granice_przejazdu, powod_blokady_przejazdu, zestawienie
 
 KLUCZ = "klucz-testowy-plk-nie-do-logow"
 DZIEN = date(2026, 12, 7)
 
 
-def postoj(stacja, kolejnosc, *, odjazd=None, przyjazd=None, dzien_odjazdu=0, dzien_przyjazdu=0, numer=None):
+def postoj(stacja, kolejnosc, *, odjazd=None, przyjazd=None, dzien_odjazdu=0, dzien_przyjazdu=0, numer=None, kat="IC"):
     return {
         "stationId": stacja,
         "orderNumber": kolejnosc,
@@ -47,7 +47,7 @@ def postoj(stacja, kolejnosc, *, odjazd=None, przyjazd=None, dzien_odjazdu=0, dz
         "arrivalTime": przyjazd,
         "arrivalDay": dzien_przyjazdu if przyjazd else None,
         "departureTrainNumber": numer,
-        "departureCommercialCategory": "IC" if numer else None,
+        "departureCommercialCategory": kat if numer else None,
         "departurePlatform": "4" if numer else None,
     }
 
@@ -80,7 +80,7 @@ def odpowiedz_rozkladu(trasy=None):
             trasa(
                 102,
                 ["2026-12-06"],
-                postoj(33605, 7, odjazd="05:30:00", dzien_odjazdu=1, numer="38100"),
+                postoj(33605, 7, odjazd="05:30:00", dzien_odjazdu=1, numer="38100", kat="R"),
                 postoj(12345, 8, przyjazd="07:40:00", dzien_przyjazdu=1),
                 przewoznik="PR",
                 numer="38100",
@@ -158,7 +158,7 @@ def test_klucz_w_naglowku_a_w_zapytaniu_tylko_trasa_i_data(atrapa):
 def test_polaczenia_dnia_z_przesunieciem_doby_przewoznikiem_i_stacjami(atrapa):
     wynik = r.szukaj_polaczen("Warszawa", "Toruń", DZIEN)
     assert [(p["numer_pociagu"], p["odjazd"], p["przyjazd"]) for p in wynik] == [
-        ("IC 38100", datetime(2026, 12, 7, 5, 30), datetime(2026, 12, 7, 7, 40)),
+        ("R 38100", datetime(2026, 12, 7, 5, 30), datetime(2026, 12, 7, 7, 40)),
         ("IC 5310", datetime(2026, 12, 7, 6, 10), datetime(2026, 12, 7, 8, 45)),
         ("IC 5312", datetime(2026, 12, 7, 9, 0), datetime(2026, 12, 7, 11, 30)),
     ]
@@ -205,6 +205,19 @@ def test_nieprawidlowa_odpowiedz_to_niedostepnosc(monkeypatch):
     monkeypatch.setattr(r, "urlopen", AtrapaPlk(odpowiedz=["nie", "obiekt"]))
     with pytest.raises(r.RozkladNiedostepny):
         r.szukaj_polaczen("Warszawa", "Toruń", DZIEN)
+
+
+@pytest.mark.parametrize(
+    ("pelna", "krotka"),
+    [
+        ("„PKP Intercity” Spółka Akcyjna", "PKP Intercity"),
+        ('"POLREGIO" S.A.', "POLREGIO"),
+        ("Koleje Mazowieckie - KM sp. z o.o.", "Koleje Mazowieckie - KM"),
+        ("Łódzka Kolej Aglomeracyjna", "Łódzka Kolej Aglomeracyjna"),
+    ],
+)
+def test_nazwa_przewoznika_bez_formy_prawnej(pelna, krotka):
+    assert r.krotka_nazwa_przewoznika(pelna) == krotka
 
 
 @pytest.mark.parametrize("nazwa", ["", "W", "Warszawa 12", "https://example.org", "a" * 81])
@@ -270,8 +283,8 @@ def wybor(**pola):
                 "skad": "Warszawa",
                 "dokad": "Toruń",
                 "data": "2026-12-07",
-                "id_kursu": "2026-101",
-                "koszt": "89.90",
+                "id_kursu": "2026-102",
+                "koszt": "49.90",
             }
             | pola
         )
@@ -306,26 +319,26 @@ def test_delegowany_dodaje_polaczenie_jako_wariant_ze_zrodlem_plk(atrapa):
         p = s.scalar(select(Przejazd).where(Przejazd.id_polaczenia == wariant.id_polaczenia))
         assert p.id_delegacji == ident and p.status == StatusRezerwacji.PROPOZYCJA
         assert (p.numer_kursu, p.data_przejazdu, p.koszt, p.srodek_transportu) == (
-            "IC 5310",
+            "R 38100",
             DZIEN,
-            Decimal("89.90"),
+            Decimal("49.90"),
             "kolej",
         )
         assert "Rozkład PKP PLK" in p.powod_zmiany and "Dodał: ZOL-003" in p.powod_zmiany
-        assert "nie jest kupowany" in p.powod_zmiany
+        assert "nie jest kupowany" in p.powod_zmiany and "poza terminem" not in p.powod_zmiany
         pol = s.get(Polaczenie, wariant.id_polaczenia)
-        assert (pol.skad, pol.dokad, pol.godzina_odjazdu, pol.czas_min, pol.liczba_przesiadek) == (
+        assert (pol.skad, pol.dokad, pol.godzina_odjazdu, pol.czas_min, pol.liczba_przesiadek, pol.przewoznik) == (
             "Warszawa Centralna",
             "Toruń Główny",
-            time(6, 10),
-            155,
+            time(5, 30),
+            130,
             0,
+            "Polregio",
         )
         assert pol.punktualnosc == 0.85 and pol.ocena_bezpieczenstwa == 5
-        dodany = next(
-            w for w in zestawienie(s, s.get(Delegacja, ident))["warianty"] if w["id_przejazdu"] == p.id_przejazdu
-        )
-        assert "Rozkład PKP PLK" in dodany["zrodlo"] and dodany["spozniony"]  # 08:45 po rozpoczęciu o 08:00
+        warianty = zestawienie(s, s.get(Delegacja, ident))["warianty"]
+        dodany = next(w for w in warianty if w["id_przejazdu"] == p.id_przejazdu)
+        assert "Rozkład PKP PLK" in dodany["zrodlo"] and not dodany["spozniony"]
         log = s.scalar(
             select(LogDecyzji).where(
                 LogDecyzji.typ_decyzji == "Dodanie wariantu podróży",
@@ -344,7 +357,7 @@ def test_ponowienie_tym_samym_kluczem_nie_dubluje(atrapa):
     with sesja() as s:
         zakoncz(przyjmij_polaczenie_kolejowe(s, broker, ident, s.get(Zolnierz, "ZOL-003"), w))
     with sesja() as s:
-        assert len(list(s.scalars(select(Przejazd).where(Przejazd.numer_kursu == "IC 5310")))) == 1
+        assert len(list(s.scalars(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")))) == 1
     assert len(atrapa.zapytania) == 1  # drugie dodanie korzysta z bufora
 
 
@@ -356,12 +369,110 @@ def test_polaczenia_spoza_rozkladu_nie_mozna_dodac(atrapa):
     assert e.value.status_code == 409 and "Wyszukaj ponownie" in e.value.detail
 
 
-def test_data_poza_terminem_delegacji_bez_zapytania_do_rozkladu(atrapa):
+def test_tam_z_przyjazdem_po_rozpoczeciu_nie_mozna_dodac(atrapa):
     broker = BrokerTestowy()
     ident = zatwierdzona_delegacja(broker)
     with sesja() as s, pytest.raises(HTTPException) as e:
-        zakoncz(przyjmij_polaczenie_kolejowe(s, broker, ident, s.get(Zolnierz, "ZOL-003"), wybor(data="2026-12-20")))
-    assert e.value.status_code == 422 and atrapa.zapytania == []
+        zakoncz(przyjmij_polaczenie_kolejowe(s, broker, ident, s.get(Zolnierz, "ZOL-003"), wybor(id_kursu="2026-101")))
+    assert e.value.status_code == 422 and "po rozpoczęciu przedsięwzięcia (07.12.2026 08:00)" in e.value.detail
+    with sesja() as s:
+        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "IC 5310")) is None
+
+
+def test_dojazd_dzien_wczesniej_dozwolony_z_ostrzezeniem_o_rozliczeniu(atrapa):
+    """Przejazd może wykraczać poza termin delegacji; ta doba nie jest objęta rozliczeniem bez zmiany terminu."""
+    broker = BrokerTestowy()
+    ident = zatwierdzona_delegacja(broker)
+    with sesja() as s:
+        wynik = polaczenia_kolejowe(ident, "Tam", None, None, date(2026, 12, 6), None, s, s.get(Zolnierz, "ZOL-003"))
+        ic = next(p for p in wynik["polaczenia"] if p["id_kursu"] == "2026-101")
+        assert ic["powod_blokady"] is None and ic["zgodny_z_terminem"] and ic["poza_terminem_delegacji"]
+        wariant = zakoncz(
+            przyjmij_polaczenie_kolejowe(
+                s, broker, ident, s.get(Zolnierz, "ZOL-003"), wybor(data="2026-12-06", id_kursu="2026-101")
+            )
+        )
+    with sesja() as s:
+        p = s.scalar(select(Przejazd).where(Przejazd.id_polaczenia == wariant.id_polaczenia))
+        assert p.data_przejazdu == date(2026, 12, 6) and "poza terminem delegacji" in p.powod_zmiany
+
+
+def test_powrot_przed_dniem_zakonczenia_zablokowany_a_w_dniu_zakonczenia_dozwolony(monkeypatch):
+    monkeypatch.setattr(
+        r,
+        "urlopen",
+        AtrapaPlk(
+            odpowiedz=odpowiedz_rozkladu(
+                [
+                    trasa(
+                        201,
+                        ["2026-12-10", "2026-12-11"],
+                        postoj(12345, 1, odjazd="16:00:00", numer="5311"),
+                        postoj(33605, 2, przyjazd="18:35:00"),
+                    )
+                ]
+            )
+        ),
+    )
+    broker = BrokerTestowy()
+    ident = zatwierdzona_delegacja(broker)
+    akceptujacy = "ZOL-001"
+    with sesja() as s:
+        u = s.get(Zolnierz, akceptujacy)
+        wczesniej = polaczenia_kolejowe(ident, "Powrót", None, None, date(2026, 12, 10), None, s, u)
+        assert "przed dniem zakończenia przedsięwzięcia (11.12.2026)" in wczesniej["polaczenia"][0]["powod_blokady"]
+        with pytest.raises(HTTPException) as e:
+            zakoncz(
+                przyjmij_polaczenie_kolejowe(
+                    s,
+                    broker,
+                    ident,
+                    u,
+                    wybor(kierunek="Powrót", skad="Toruń", dokad="Warszawa", data="2026-12-10").model_copy(
+                        update={"id_kursu": "2026-201"}
+                    ),
+                )
+            )
+        assert e.value.status_code == 422
+        w_dniu = polaczenia_kolejowe(ident, "Powrót", None, None, date(2026, 12, 11), None, s, u)
+        assert w_dniu["polaczenia"][0]["powod_blokady"] is None
+        assert not w_dniu["polaczenia"][0]["poza_terminem_delegacji"]
+        zakoncz(
+            przyjmij_polaczenie_kolejowe(
+                s,
+                broker,
+                ident,
+                u,
+                wybor(kierunek="Powrót", skad="Toruń", dokad="Warszawa", data="2026-12-11").model_copy(
+                    update={"id_kursu": "2026-201"}
+                ),
+            )
+        )
+    with sesja() as s:
+        p = s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "IC 5311"))
+        assert (p.kierunek, p.data_przejazdu) == ("Powrót", date(2026, 12, 11))
+
+
+def test_agent_odrzuca_przyjazd_po_rozpoczeciu_nawet_z_pominieciem_api(atrapa):
+    """Druga linia obrony: reguła sprawdzana także przez Agenta Transportu."""
+    broker = BrokerTestowy()
+    ident = zatwierdzona_delegacja(broker)
+    with sesja() as s:
+        wariant = zakoncz(przyjmij_polaczenie_kolejowe(s, AtrapaBrokera(), ident, s.get(Zolnierz, "ZOL-003"), wybor()))
+    dane = {**wariant.model_dump(mode="json"), "godzina_odjazdu": "06:10:00", "czas_min": 155, "id_osoby": "ZOL-003"}
+    zakoncz(broker.publikuj(Komunikat(typ=Typ.PROPOZYCJA_TRANSPORTU, id_delegacji=ident, dane=dane)))
+    with sesja() as s:
+        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")) is None
+
+
+def test_granice_bez_przedsiewziecia_to_dni_delegacji():
+    d = Delegacja(miejsce_docelowe="Gdańsk", data_wyjazdu=date(2026, 12, 7), data_powrotu=date(2026, 12, 9))
+    with sesja() as s:
+        granice = granice_przejazdu(s, d)
+    assert granice["Tam"][0] == datetime(2026, 12, 8, 0, 0) and "dniu wyjazdu delegacji" in granice["Tam"][1]
+    assert granice["Powrót"][0] == datetime(2026, 12, 9, 0, 0) and "dniem powrotu delegacji" in granice["Powrót"][1]
+    assert powod_blokady_przejazdu(granice, "Tam", datetime(2026, 12, 7, 20), datetime(2026, 12, 7, 23, 59)) is None
+    assert powod_blokady_przejazdu(granice, "Tam", datetime(2026, 12, 7, 23), datetime(2026, 12, 8, 1)) is not None
 
 
 def test_osoba_spoza_delegacji_nie_widzi_rozkladu(atrapa):
@@ -389,7 +500,7 @@ def test_agent_odrzuca_wariant_z_rozkladu_od_osoby_spoza_delegacji(atrapa):
     dane = {**wariant.model_dump(mode="json"), "id_osoby": "ZOL-004"}
     zakoncz(broker.publikuj(Komunikat(typ=Typ.PROPOZYCJA_TRANSPORTU, id_delegacji=ident, dane=dane)))
     with sesja() as s:
-        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "IC 5310")) is None
+        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")) is None
 
 
 def test_reczna_oferta_nadal_tylko_dla_osoby_akceptujacej(atrapa):
@@ -435,7 +546,8 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
     strona = klient.get(f"/app/wnioski/{ident}/podroz/kolej", params={"kierunek": "Tam", "szukaj": "1"})
     assert strona.status_code == 200
     assert "IC 5310" in strona.text and "Warszawa Centralna" in strona.text and "PKP Intercity" in strona.text
-    assert "Zdąży na rozpoczęcie przedsięwzięcia" in strona.text and "Przyjazd po rozpoczęciu" in strona.text
+    assert "Zdąży na rozpoczęcie" in strona.text and "Nie można dodać: Przyjazd 07.12.2026 08:45" in strona.text
+    assert strona.text.count("disabled") == 2 and "Warunek dodania: przyjazd nie po rozpoczęciu" in strona.text
     csrf = klient.headers["X-CSRF-Token"]
     odp = klient.post(
         f"/app/wnioski/{ident}/podroz/kolej",
@@ -446,7 +558,7 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
             "skad": "Warszawa",
             "dokad": "Toruń",
             "data": "2026-12-07",
-            "id_kursu": "2026-101",
+            "id_kursu": "2026-102",
             "koszt": "89,90",
             "punktualnosc": "85",
             "ocena_bezpieczenstwa": "5",
@@ -454,7 +566,7 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
     )
     assert odp.status_code == 303 and "/podroz?oferta=M-" in odp.headers["location"]
     with sesja() as s:
-        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "IC 5310")).koszt == Decimal("89.90")
+        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")).koszt == Decimal("89.90")
 
 
 def test_ekran_bez_ceny_pokazuje_blad_i_wyniki(klient, atrapa):
@@ -469,7 +581,7 @@ def test_ekran_bez_ceny_pokazuje_blad_i_wyniki(klient, atrapa):
             "skad": "Warszawa",
             "dokad": "Toruń",
             "data": "2026-12-07",
-            "id_kursu": "2026-101",
+            "id_kursu": "2026-102",
             "koszt": "",
         },
     )
@@ -490,3 +602,4 @@ def test_ekran_brak_polaczen_proponuje_inna_date(klient, monkeypatch):
     zaloguj_z_csrf(klient, "ZOL-003")
     strona = klient.get(f"/app/wnioski/{ident}/podroz/kolej", params={"kierunek": "Tam", "szukaj": "1"}).text
     assert "Brak połączeń dla podanych kryteriów" in strona and "Szukaj 08.12.2026" in strona
+    assert "Szukaj 06.12.2026" in strona  # dzień przed terminem delegacji też można sprawdzić
