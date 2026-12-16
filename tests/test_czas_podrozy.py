@@ -5,6 +5,7 @@ przejazdu Powrót – także gdy przejazd wypada poza terminem delegacji – bez
 """
 
 import asyncio
+import re
 from datetime import date, datetime, time
 from decimal import Decimal
 
@@ -212,3 +213,40 @@ def test_weryfikacja_pokazuje_zrodlo_czasu_podrozy(klient, broker):
         assert "czas podróży: wyjazd z wybranego przejazdu" in decyzja.uzasadnienie
     strona = klient.get(f"/app/wnioski/{ID}/rozliczenie").text
     assert "Źródło czasu podróży" in strona and "powrót z wybranego przejazdu" in strona
+
+
+def test_zrodlo_z_dokladnoscia_do_minuty_przyklad_z_przegladu():
+    """Godziny z rozkładu mają sekundy (SKM S4 05:15:30), formularz odsyła pełne minuty – to nie jest korekta."""
+    cz = {
+        "wyjazd": datetime(2026, 12, 18, 5, 15, 30),
+        "powrot": datetime(2026, 12, 20, 18, 24, 54),
+        "przejazd_tam": "SKM S4",
+        "przejazd_powrot": "SKM S4",
+    }
+    zrodlo = zrodlo_czasu_podrozy(cz, datetime(2026, 12, 18, 5, 15), datetime(2026, 12, 20, 18, 24))
+    assert zrodlo == "wyjazd z wybranego przejazdu (SKM S4); powrót z wybranego przejazdu (SKM S4)"
+    assert "podał delegowany" in zrodlo_czasu_podrozy(cz, datetime(2026, 12, 18, 5, 16), datetime(2026, 12, 20, 18, 24))
+
+
+def test_godzina_z_sekundami_przez_formularz_nie_jest_korekta_delegowanego(klient, broker):
+    """Dane zapisane z sekundami (przed poprawką w rozkładzie) przechodzą przez datetime-local bez zmiany źródła."""
+    with sesja() as s:
+        s.add(polaczenie("T242-SEK", "Warszawa Śródmieście", "Toruń Główny", time(5, 15, 30), 129))
+        s.flush()
+        s.add(przejazd("Tam", date(2026, 12, 6), "T242-SEK", numer="SKM S4"))
+        s.add(przejazd("Powrót", date(2026, 12, 12), "T242-POW"))
+    strona = klient.get(f"/app/wnioski/{ID}/rozliczenie").text
+    wyjazd = re.search(r'name="faktyczny_wyjazd" type="datetime-local"\s*value="([^"]+)"', strona).group(1)
+    powrot = re.search(r'name="faktyczny_powrot" type="datetime-local"\s*value="([^"]+)"', strona).group(1)
+    assert (wyjazd, powrot) == ("2026-12-06T05:15", "2026-12-12T19:05")
+    assert 'name="faktyczny_wyjazd" type="datetime-local" required' not in strona  # puste pole = godzina z przejazdu
+
+    dane = {"faktyczny_wyjazd": wyjazd, "faktyczny_powrot": powrot}  # przeglądarka odsyła to, co pokazała
+    assert klient.post(f"/app/wnioski/{ID}/rozliczenie/podroz", data=dane).status_code == 303
+    dostarcz(broker)
+    zrodlo = klient.get(f"/delegacje/{ID}/rozliczenie").json()["zrodlo_czasu_podrozy"]
+    assert "podał delegowany" not in zrodlo
+    assert zrodlo.startswith("wyjazd z wybranego przejazdu (PKP Intercity SKM S4")
+    with sesja() as s:
+        decyzja = s.scalar(select(LogDecyzji).where(LogDecyzji.typ_decyzji == TYP_DECYZJI))
+        assert "podał delegowany" not in decyzja.uzasadnienie

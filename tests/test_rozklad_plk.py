@@ -169,6 +169,22 @@ def test_polaczenia_dnia_z_przesunieciem_doby_przewoznikiem_i_stacjami(atrapa):
     assert ic["id_kursu"] == "2026-101"
 
 
+def test_godziny_z_sekundami_obciete_do_minuty(monkeypatch):
+    """Rozkład podaje sekundy (np. SKM 05:15:30) – zapis i rozliczenie działają z dokładnością do minuty (#55)."""
+    trasy = [
+        trasa(
+            301, ["2026-12-07"], postoj(33605, 1, odjazd="05:15:30", numer="4"), postoj(12345, 2, przyjazd="07:24:54")
+        )
+    ]
+    monkeypatch.setattr(r, "urlopen", AtrapaPlk(odpowiedz=odpowiedz_rozkladu(trasy)))
+    (p,) = r.szukaj_polaczen("Warszawa", "Toruń", DZIEN)
+    assert (p["odjazd"], p["przyjazd"], p["czas_min"]) == (
+        datetime(2026, 12, 7, 5, 15),
+        datetime(2026, 12, 7, 7, 24),
+        129,
+    )
+
+
 def test_wyniki_buforowane_i_filtr_godziny_bez_nowego_zapytania(atrapa):
     r.szukaj_polaczen("Warszawa", "Toruń", DZIEN)
     pozniejsze = r.szukaj_polaczen("warszawa", " Toruń ", DZIEN, time(8, 0))
