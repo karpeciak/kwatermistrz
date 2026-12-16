@@ -220,7 +220,8 @@ def oznacz_polaczenia(s: Session, d, kierunek: str, polaczenia: list[dict]) -> d
     """Reguła z przeglądu PO: Tam – przyjazd nie po rozpoczęciu, Powrót – odjazd nie przed zakończeniem.
 
     Połączenia niespełniające reguły są widoczne, ale nie można ich dodać (`powod_blokady`). Przejazd poza datami
-    delegacji jest dozwolony – `poza_terminem_delegacji` ostrzega, że tej doby nie obejmie rozliczenie należności.
+    delegacji jest dozwolony – `poza_terminem_delegacji` informuje, że czas podróży do należności liczymy z godzin
+    wybranych przejazdów (S22IT1S0P2-242), więc ta doba zostanie uwzględniona.
     """
     granice = granice_przejazdu(s, d)
     for p in polaczenia:
@@ -284,7 +285,7 @@ async def przyjmij_polaczenie_kolejowe(
     opis_kursu = " ".join(filter(None, (p["numer_pociagu"], p["nazwa"])))
     uwaga_terminu = (
         f" Przejazd poza terminem delegacji ({d.data_wyjazdu:%d.%m.%Y}–{d.data_powrotu:%d.%m.%Y}) – "
-        "doba przejazdu nie jest objęta rozliczeniem bez zmiany terminu delegacji."
+        "rozliczenie liczy czas podróży z godzin wybranych przejazdów, więc ta doba zostanie uwzględniona."
         if p["poza_terminem_delegacji"]
         else ""
     )

@@ -33,6 +33,7 @@ from ..models import (
     Rozliczenie,
     StatusRozliczenia,
 )
+from ..podroze import czas_podrozy_z_przejazdow, zrodlo_czasu_podrozy
 from ..przynaleznosc import jednostka_delegacji
 from .base import Agent, Kontekst, pobierz_delegacje
 from .rozliczenia import wylicz_naleznosci
@@ -136,7 +137,10 @@ class AgentZgodnosci(Agent):
             Decyzja(
                 typ=TYP_DECYZJI,
                 wybrany_wariant=f"{'Skorygowano' if korekty else 'Zgodne'}: {kwota}",
-                uzasadnienie="; ".join(korekty) or "Wszystkie pozycje zgodne z przeliczeniem według stawek",
+                uzasadnienie=("; ".join(korekty) or "Wszystkie pozycje zgodne z przeliczeniem według stawek")
+                # S22IT1S0P2-242: weryfikujący widzi, z których przejazdów pochodzi czas podróży
+                + "; czas podróży: "
+                + zrodlo_czasu_podrozy(czas_podrozy_z_przejazdow(s, d), r.faktyczny_wyjazd, r.faktyczny_powrot),
                 decyzja_finansowa=bool(korekty),
             )
         )

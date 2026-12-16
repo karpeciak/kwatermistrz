@@ -18,17 +18,24 @@
 {% set edycja = not r or r.status == "w przygotowaniu" %}
 <article>
   <header><strong>1. Faktyczny czas podróży i zapewnione świadczenia</strong></header>
+  {# S22IT1S0P2-242: czas podróży z godzin wybranych przejazdów #}
+  {% set cz = czas_z_przejazdow %}
   {% if edycja %}
+  {% if cz.wyjazd or cz.powrot %}
+  <p class="komunikat" role="status">Czas podróży uzupełniono z wybranych przejazdów – diety liczymy od odjazdu przejazdu Tam do przyjazdu przejazdu Powrót, także poza terminem delegacji. Popraw godzinę, jeśli przejazd się zmienił lub był opóźniony; puste pole oznacza godzinę z przejazdu.<br>
+    {% if cz.przejazd_tam %}<small>Tam: {{ cz.przejazd_tam }}</small><br>{% endif %}
+    {% if cz.przejazd_powrot %}<small>Powrót: {{ cz.przejazd_powrot }}</small>{% endif %}</p>
+  {% endif %}
   <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/rozliczenie/podroz">
   <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="grid">
       <label for="faktyczny_wyjazd">Wyjazd – data i godzina *
-        <input id="faktyczny_wyjazd" name="faktyczny_wyjazd" type="datetime-local" required
-               value="{{ r.faktyczny_wyjazd.strftime('%Y-%m-%dT%H:%M') if r and r.faktyczny_wyjazd else '' }}">
+        <input id="faktyczny_wyjazd" name="faktyczny_wyjazd" type="datetime-local" {% if not cz.wyjazd %}required{% endif %}
+               value="{{ r.faktyczny_wyjazd.strftime('%Y-%m-%dT%H:%M') if r and r.faktyczny_wyjazd else (cz.wyjazd.strftime('%Y-%m-%dT%H:%M') if cz.wyjazd else '') }}">
       </label>
       <label for="faktyczny_powrot">Powrót – data i godzina *
-        <input id="faktyczny_powrot" name="faktyczny_powrot" type="datetime-local" required
-               value="{{ r.faktyczny_powrot.strftime('%Y-%m-%dT%H:%M') if r and r.faktyczny_powrot else '' }}">
+        <input id="faktyczny_powrot" name="faktyczny_powrot" type="datetime-local" {% if not cz.powrot %}required{% endif %}
+               value="{{ r.faktyczny_powrot.strftime('%Y-%m-%dT%H:%M') if r and r.faktyczny_powrot else (cz.powrot.strftime('%Y-%m-%dT%H:%M') if cz.powrot else '') }}">
       </label>
     </div>
     <fieldset>
@@ -50,6 +57,7 @@
   <dl class="podsumowanie">
     <dt>Wyjazd</dt><dd>{{ r.faktyczny_wyjazd.strftime('%d.%m.%Y %H:%M') if r.faktyczny_wyjazd else "–" }}</dd>
     <dt>Powrót</dt><dd>{{ r.faktyczny_powrot.strftime('%d.%m.%Y %H:%M') if r.faktyczny_powrot else "–" }}</dd>
+    {% if zrodlo_czasu %}<dt>Źródło czasu podróży</dt><dd>{{ zrodlo_czasu }}</dd>{% endif %}
     <dt>Zapewnione posiłki</dt>
     <dd>{% for posilek, liczba in posilki.items() %}{{ posilek }} × {{ liczba }}{% if not loop.last %}, {% endif %}{% else %}brak{% endfor %}</dd>
     <dt>Bezpłatne zakwaterowanie</dt><dd>{{ "tak" if r.bezplatne_zakwaterowanie else "nie" }}</dd>

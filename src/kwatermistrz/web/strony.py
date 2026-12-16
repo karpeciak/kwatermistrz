@@ -97,8 +97,10 @@ from ..podroze import (
     Kryterium,
     WariantPodrozyIn,
     WyborPodrozy,
+    czas_podrozy_z_przejazdow,
     decyzja_do_uzgodnienia,
     zestawienie,
+    zrodlo_czasu_podrozy,
 )
 from ..przynaleznosc import dostep_do_przynaleznosci, historia_przynaleznosci, zmien_jednostke
 from ..sesje import CIASTECZKO, CZAS_SESJI, odczytaj_sesje, token_csrf, utworz_sesje
@@ -1286,7 +1288,21 @@ def dane_rozliczenia(s: Session, id_delegacji: str, uzytkownik: Zolnierz, podgla
             .order_by(DokumentKosztowy.id_dokumentu)
         ).all()
         korekty = korekty_rozliczenia(s, rozliczenie)
-    return {"d": d, "rozliczenie": rozliczenie, "dokumenty": dokumenty, "korekty": korekty}
+    # S22IT1S0P2-242: podpowiedź czasu podróży z godzin wybranych przejazdów i jego źródło
+    czas = czas_podrozy_z_przejazdow(s, d)
+    zrodlo = (
+        zrodlo_czasu_podrozy(czas, rozliczenie.faktyczny_wyjazd, rozliczenie.faktyczny_powrot)
+        if rozliczenie is not None and rozliczenie.faktyczny_wyjazd and rozliczenie.faktyczny_powrot
+        else None
+    )
+    return {
+        "d": d,
+        "rozliczenie": rozliczenie,
+        "dokumenty": dokumenty,
+        "korekty": korekty,
+        "czas_z_przejazdow": czas,
+        "zrodlo_czasu": zrodlo,
+    }
 
 
 @router.get("/wnioski/{id_delegacji}/rozliczenie", response_class=HTMLResponse)
@@ -1343,8 +1359,11 @@ async def zapisz_podroz_w_interfejsie(
 ):
     """S22IT1S0P2-60, -61: czas podróży i świadczenia → wyliczenie należności przez Agenta Rozliczeń."""
     kontekst = dane_rozliczenia(s, id_delegacji, uzytkownik)
+    czas = kontekst["czas_z_przejazdow"]
     try:
-        wyjazd, powrot = datetime.fromisoformat(faktyczny_wyjazd), datetime.fromisoformat(faktyczny_powrot)
+        # S22IT1S0P2-242: puste pole = godzina z wybranego przejazdu
+        wyjazd = datetime.fromisoformat(faktyczny_wyjazd) if faktyczny_wyjazd.strip() else czas["wyjazd"]
+        powrot = datetime.fromisoformat(faktyczny_powrot) if faktyczny_powrot.strip() else czas["powrot"]
     except ValueError:
         wyjazd = powrot = None
     posilki = {"śniadanie": sniadania, "obiad": obiady, "kolacja": kolacje}

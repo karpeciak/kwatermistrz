@@ -156,8 +156,53 @@ def powod_blokady_przejazdu(granice: dict, kierunek: str, odjazd: datetime, przy
 
 
 def poza_terminem_delegacji(d: Delegacja, data_przejazdu: date) -> bool:
-    """Doba przejazdu poza datami delegacji nie jest objęta rozliczeniem należności."""
+    """Przejazd poza datami delegacji – rozliczenie i tak liczy czas z godzin przejazdów (S22IT1S0P2-242)."""
     return not (d.data_wyjazdu <= data_przejazdu <= d.data_powrotu)
+
+
+def czas_podrozy_z_przejazdow(s: Session, d: Delegacja) -> dict:
+    """S22IT1S0P2-242: czas podróży do należności – od odjazdu wybranego przejazdu Tam do przyjazdu wybranego Powrót.
+
+    Decyzja PO: liczymy z godzin przejazdów, także poza terminem delegacji, bez ponownej akceptacji. Brak wybranego
+    przejazdu w kierunku (indywidualne uzgodnienie, pojazd prywatny, odwołanie bez zastępczego) = `None` w tym kierunku.
+    """
+    wynik = {"wyjazd": None, "powrot": None, "przejazd_tam": None, "przejazd_powrot": None}
+    for r, pol in s.execute(
+        select(Przejazd, Polaczenie)
+        .join(Polaczenie, Polaczenie.id_polaczenia == Przejazd.id_polaczenia)
+        .where(Przejazd.id_delegacji == d.id_delegacji, Przejazd.status == StatusRezerwacji.WYBRANA)
+    ).all():
+        # Z dokładnością do minuty – jak formularz rozliczenia (datetime-local); dane sprzed #55 mogą mieć sekundy
+        odjazd = datetime.combine(r.data_przejazdu, pol.godzina_odjazdu).replace(second=0, microsecond=0)
+        przyjazd = odjazd + timedelta(minutes=pol.czas_min)
+        kurs = " ".join(filter(None, (pol.przewoznik, r.numer_kursu)))
+        if r.kierunek == "Tam" and (wynik["wyjazd"] is None or odjazd < wynik["wyjazd"]):
+            wynik["wyjazd"] = odjazd
+            wynik["przejazd_tam"] = f"{kurs}, {pol.skad} → {pol.dokad}, odjazd {odjazd:%d.%m.%Y %H:%M}"
+        if r.kierunek == "Powrót" and (wynik["powrot"] is None or przyjazd > wynik["powrot"]):
+            wynik["powrot"] = przyjazd
+            wynik["przejazd_powrot"] = f"{kurs}, {pol.skad} → {pol.dokad}, przyjazd {przyjazd:%d.%m.%Y %H:%M}"
+    return wynik
+
+
+def _do_minuty(moment: datetime) -> datetime:
+    return moment.replace(second=0, microsecond=0)
+
+
+def zrodlo_czasu_podrozy(czas: dict, wyjazd: datetime | None, powrot: datetime | None) -> str:
+    """Skąd pochodzi zapisany czas podróży – do logu decyzji i weryfikacji (Agent Zgodności)."""
+    czesci = []
+    for nazwa, zapisany, z_przejazdu, opis in (
+        ("wyjazd", wyjazd, czas["wyjazd"], czas["przejazd_tam"]),
+        ("powrót", powrot, czas["powrot"], czas["przejazd_powrot"]),
+    ):
+        if zapisany is not None and z_przejazdu is not None and _do_minuty(zapisany) == _do_minuty(z_przejazdu):
+            czesci.append(f"{nazwa} z wybranego przejazdu ({opis})")
+        elif z_przejazdu is not None:
+            czesci.append(f"{nazwa} podał delegowany (przejazd: {z_przejazdu:%d.%m.%Y %H:%M})")
+        else:
+            czesci.append(f"{nazwa} podał delegowany (brak wybranego przejazdu)")
+    return "; ".join(czesci)
 
 
 def trasa_delegacji(s: Session, d: Delegacja) -> tuple[str, str]:
