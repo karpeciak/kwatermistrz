@@ -137,15 +137,14 @@ limit 10 tys. tokenów na minutę). Budżet AI: 10 USD miesięcznie.
 from openai import AzureOpenAI  # pakiet openai
 
 klient = AzureOpenAI(
-    azure_endpoint=ustawienia.adres_api_modelu,          # ADRES_API_MODELU
+    azure_endpoint=ustawienia.adres_api_modelu,  # ADRES_API_MODELU
     api_key=ustawienia.klucz_api_modelu.get_secret_value(),  # KLUCZ_API_MODELU
     api_version="2024-10-21",
     timeout=10,
 )
 odp = klient.chat.completions.create(
-    model=ustawienia.model_ai,                           # MODEL_AI = nazwa wdrożenia, nie modelu
-    messages=[{"role": "system", "content": "Odpowiadasz po polsku."},
-              {"role": "user", "content": "..."}],
+    model=ustawienia.model_ai,  # MODEL_AI = nazwa wdrożenia, nie modelu
+    messages=[{"role": "system", "content": "Odpowiadasz po polsku."}, {"role": "user", "content": "..."}],
     max_tokens=300,
 )
 ```
@@ -171,9 +170,9 @@ odp = klient.chat.completions.create(
 ```python
 import httpx
 
-with httpx.Client(base_url="https://pdp-api.plk-sa.pl",
-                  headers={"X-API-Key": ustawienia.klucz_api_plk.get_secret_value()},
-                  timeout=10) as http:
+with httpx.Client(
+    base_url="https://pdp-api.plk-sa.pl", headers={"X-API-Key": ustawienia.klucz_api_plk.get_secret_value()}, timeout=10
+) as http:
     przewoznicy = http.get("/api/v1/dictionaries/carriers").raise_for_status().json()
 ```
 
@@ -187,8 +186,14 @@ with httpx.Client(base_url="https://pdp-api.plk-sa.pl",
   i sprawdzamy limit noclegu (`stawki.py`).
 
 ```python
-with httpx.Client(base_url="https://api.liteapi.travel/v3.0",
-                  headers={"X-API-Key": ustawienia.klucz_api_liteapi.get_secret_value()},
-                  timeout=10) as http:
-    hotele = http.get("/data/hotels", params={"countryCode": "PL", "cityName": "Warsaw", "limit": 20}).raise_for_status().json()["data"]
+with httpx.Client(
+    base_url="https://api.liteapi.travel/v3.0",
+    headers={"X-API-Key": ustawienia.klucz_api_liteapi.get_secret_value()},
+    timeout=10,
+) as http:
+    hotele = (
+        http.get("/data/hotels", params={"countryCode": "PL", "cityName": "Warsaw", "limit": 20})
+        .raise_for_status()
+        .json()["data"]
+    )
 ```
