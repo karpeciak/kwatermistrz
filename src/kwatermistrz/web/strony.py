@@ -31,6 +31,7 @@ from ..api.organizacja import (
     DOMYSLNA_OCENA_BEZPIECZENSTWA,
     DOMYSLNA_PUNKTUALNOSC,
     PolaczenieKolejoweIn,
+    aktualizuj_odleglosc,
     delegacja_do_wyszukania,
     propozycja_wyszukiwania,
     przyjmij_polaczenie_kolejowe,
@@ -450,6 +451,35 @@ def podroz(
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
     return widok_podrozy(id_delegacji, request, s, uzytkownik, kryterium, przekazano, oferta)
+
+
+@router.post("/wnioski/{id_delegacji}/podroz/odleglosc", response_class=HTMLResponse)
+async def odleglosc_trasy(
+    id_delegacji: str,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    """S22IT1S0P2-239 (2a): ponowne wyznaczenie odległości trasy albo liczba km wpisana ręcznie."""
+    formularz = await request.form()
+    sprawdz_csrf(request, formularz.get("csrf"))
+    km = None
+    if formularz.get("akcja") == "recznie":
+        try:
+            km = int(str(formularz.get("km", "")).strip())
+            if not 1 <= km <= 5000:
+                raise ValueError
+        except ValueError:
+            return widok_podrozy(
+                id_delegacji, request, s, uzytkownik, blad="Podaj odległość w pełnych km, od 1 do 5000.", status=422
+            )
+    try:
+        aktualizuj_odleglosc(s, id_delegacji, uzytkownik, km)
+    except HTTPException as e:
+        if e.status_code not in (409, 503):
+            raise
+        return widok_podrozy(id_delegacji, request, s, uzytkownik, blad=str(e.detail), status=e.status_code)
+    return RedirectResponse(f"/app/wnioski/{id_delegacji}/podroz", status_code=303)
 
 
 @router.post("/wnioski/{id_delegacji}/podroz/warianty", response_class=HTMLResponse)

@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__
+from ..ai import stan_warstwy
 from ..config import settings
 from ..db import migruj, sesja
 from ..messaging import Broker
@@ -138,7 +139,8 @@ def strona_glowna():
 
 @app.get("/health", tags=["System"])
 def health() -> dict:
-    return {"status": "ok", "wersja": __version__}
+    # S22IT1S0P2-198: stan warstwy AI z konfiguracji (bez wywołania modelu i bez kluczy)
+    return {"status": "ok", "wersja": __version__, "ai": stan_warstwy()}
 
 
 @app.get("/zolnierze", response_model=list[ZolnierzOut], tags=["System"])
