@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from ..ewidencja import identyfikator_zajety
 from ..models import Jednostka, Zolnierz
-from .zaleznosci import get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
+from ..uprawnienia import BRAK_REJESTRACJI, Operacja, wymagaj
+from .zaleznosci import get_sesja, uzytkownik_sesji
 
 router = APIRouter(
     prefix="/jednostki",
@@ -56,7 +57,7 @@ def lista_jednostek(s: Session = Depends(get_sesja)):
 
 
 def wymagaj_kwatermistrza(operator: Zolnierz = Depends(uzytkownik_sesji)) -> None:
-    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
+    wymagaj(operator, Operacja.JEDNOSTKI_REJESTRACJA, komunikat=BRAK_REJESTRACJI)
 
 
 @router.post(

@@ -52,7 +52,7 @@ def formularz_limitu(
     operator: Zolnierz = Depends(biezacy_uzytkownik),
 ):
     sprawdz_csrf(request, csrf)
-    wymagaj_dostepu_do_limitow(operator, id_jednostki)
+    wymagaj_dostepu_do_limitow(operator, id_jednostki, zapis=True)
     wpisane = {"kwota": kwota, "obowiazuje_od": obowiazuje_od, "obowiazuje_do": obowiazuje_do}
     try:
         dane = LimitIn.model_validate(wpisane)

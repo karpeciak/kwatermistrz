@@ -1,0 +1,27 @@
+{% extends "baza.html" %}
+{% block tytul %}Rozliczenia przekazane do finansów{% endblock %}
+{% block tresc %}
+<h2>Rozliczenia przekazane do finansów</h2>
+{% if rozliczenia %}
+<div class="overflow-auto">
+  <table>
+    <thead>
+      <tr><th scope="col">Delegacja</th><th scope="col">Delegowany</th><th scope="col">Przekazano</th><th scope="col">Kwota należności</th><th scope="col">Status</th></tr>
+    </thead>
+    <tbody>
+      {% for r, d, z in rozliczenia %}
+      <tr>
+        <td><a href="/app/rozliczenia/{{ d.id_delegacji }}">{{ d.id_delegacji }}</a></td>
+        <td>{{ z.stopien }} {{ z.imie_nazwisko }}</td>
+        <td>{{ r.data_przekazania.strftime('%d.%m.%Y %H:%M') if r.data_przekazania else "–" }}</td>
+        <td class="bez-lamania">{{ r.kwota_naleznosci | kwota }}</td>
+        <td>{{ r.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p>W Twojej jednostce nie ma jeszcze przekazanych rozliczeń.</p>
+{% endif %}
+{% endblock %}

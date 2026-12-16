@@ -10,7 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Jednostka, LimitFinansowy, Zolnierz
-from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
+from ..uprawnienia import Operacja, wymagaj
+from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji
 
 router = APIRouter(
     prefix="/jednostki/{id_jednostki}/limity",
@@ -19,11 +20,10 @@ router = APIRouter(
 )
 
 
-def wymagaj_dostepu_do_limitow(operator: Zolnierz, id_jednostki: str) -> None:
-    """Kwatermistrz zarządza limitami wyłącznie swojej jednostki."""
-    wymagaj_uprawnienia_do_rejestracji(operator, "kwatermistrz")
-    if operator.id_jednostki != id_jednostki:
-        raise HTTPException(403, "Brak uprawnień do limitów tej jednostki")
+def wymagaj_dostepu_do_limitow(operator: Zolnierz, id_jednostki: str, *, zapis: bool = False) -> None:
+    """Limity swojej jednostki ogląda kwatermistrz i księgowy, a dodaje tylko kwatermistrz."""
+    operacja = Operacja.LIMITY_DODANIE if zapis else Operacja.LIMITY_PODGLAD
+    wymagaj(operator, operacja, id_jednostki, "Brak uprawnień do limitów tej jednostki")
 
 
 class LimitIn(BaseModel):
@@ -99,5 +99,5 @@ def dodaj_limit(
     s: Session = Depends(get_sesja),
     operator: Zolnierz = Depends(uzytkownik_sesji),
 ):
-    wymagaj_dostepu_do_limitow(operator, id_jednostki)
+    wymagaj_dostepu_do_limitow(operator, id_jednostki, zapis=True)
     return zarejestruj_limit(s, id_jednostki, dane)

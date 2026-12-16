@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from ..db import teraz
 from ..ewidencja import identyfikator_zajety
 from ..models import Jednostka, PrzynaleznoscJednostki, Zolnierz
+from ..uprawnienia import BRAK_REJESTRACJI, Operacja, wymagaj
 from .schemas import ZolnierzOut
-from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji, wymagaj_uprawnienia_do_rejestracji
+from .zaleznosci import chron_formularze, get_sesja, uzytkownik_sesji
 
 router = APIRouter(
     prefix="/zolnierze",
@@ -57,11 +58,7 @@ def zarejestruj_zolnierza(
     *,
     operator: Annotated[Zolnierz, Depends(uzytkownik_sesji)],
 ):
-    wymagaj_uprawnienia_do_rejestracji(
-        operator,
-        "ewidencja_osobowa",
-        id_jednostki=dane.id_jednostki,
-    )
+    wymagaj(operator, Operacja.ZOLNIERZE_REJESTRACJA, dane.id_jednostki, BRAK_REJESTRACJI)
     if identyfikator_zajety(s, Zolnierz.id_zolnierza, dane.id_zolnierza):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -106,7 +106,7 @@ def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
         assert lista.status_code == 200
         assert komunikat in lista.text
         assert f"<td>{DANE['id_zolnierza']}</td>" in lista.text
-        assert f"<td>{DANE['imie_nazwisko']}</td>" in lista.text
+        assert f">{DANE['imie_nazwisko']}</a></td>" in lista.text
 
     with sesja() as s:
         zolnierz = s.get(Zolnierz, DANE["id_zolnierza"])

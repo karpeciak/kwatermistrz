@@ -10,6 +10,7 @@ from ..db import sesja
 from ..messaging import Broker
 from ..models import Delegacja, Konto, Zolnierz
 from ..sesje import CIASTECZKO, odczytaj_sesje, poprawny_csrf
+from ..uprawnienia import OdmowaDostepu, jest_delegowanym, jest_zatwierdzajacym
 
 
 def get_sesja() -> Iterator[Session]:
@@ -70,25 +71,10 @@ async def chron_formularze(request: Request) -> None:
     sprawdz_csrf(request, token)
 
 
-def wymagaj_uprawnienia_do_rejestracji(
-    operator: Zolnierz,
-    wymagana_rola: str,
-    *,
-    id_jednostki: str | None = None,
-) -> None:
-    if operator.rola == wymagana_rola:
-        if wymagana_rola == "kwatermistrz":
-            return
-        if wymagana_rola == "ewidencja_osobowa" and id_jednostki is not None and operator.id_jednostki == id_jednostki:
-            return
-
-    raise HTTPException(403, "Brak uprawnień do tej rejestracji.")
-
-
 def dostep_do_podrozy(s: Session, id_delegacji: str, u: Zolnierz, zapis: bool = False) -> Delegacja:
     d = pobierz_delegacje(s, id_delegacji)
-    if u.id_zolnierza not in (d.id_zolnierza, d.id_zatwierdzajacego):
-        raise HTTPException(404, "Nie znaleziono delegacji")
-    if zapis and u.id_zolnierza != d.id_zatwierdzajacego:
-        raise HTTPException(403, "Wariant podróży wybiera osoba akceptująca podróż")
+    if not (jest_delegowanym(u, d) or jest_zatwierdzajacym(u, d)):
+        raise OdmowaDostepu(404, f"Nie znaleziono delegacji {id_delegacji}")
+    if zapis and not jest_zatwierdzajacym(u, d):
+        raise OdmowaDostepu(403, "Wariant podróży wybiera osoba akceptująca podróż")
     return d

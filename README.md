@@ -13,6 +13,7 @@ do rozliczenia należności. Projekt zespołowy S22IT1S0P2 (WAT), Product Owner:
 | Sprawdzić, kto w sprincie pracuje w których plikach | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Korzystać z modelu AI (Azure AI Foundry), rozkładów PKP PLK lub hoteli LiteAPI | [Integracje zewnętrzne](#integracje-zewnętrzne-ai-pkp-plk-liteapi) poniżej |
 | Administrować środowiskiem w Azure (logi, wersje, koszty, odtworzenie) | [infra/azure.md](infra/azure.md) |
+| Sprawdzić, która rola co może | [docs/uprawnienia.md](docs/uprawnienia.md) |
 | Historyjki i backlog | Jira, tablica S22IT1S0P2 |
 
 Wersja online odpowiada gałęzi `main` i aktualizuje się automatycznie po scaleniu pull requesta. Logujesz się
