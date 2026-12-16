@@ -81,7 +81,9 @@ from ..podroze import (
     WariantPodrozyIn,
     WariantRozkladuIn,
     WyborPodrozy,
-    sprawdz_date_przejazdu,
+    granice_przejazdu,
+    powod_blokady_przejazdu,
+    poza_terminem_delegacji,
     sprawdz_decyzje,
     sprawdz_dodanie_wariantu,
     termin,
@@ -214,21 +216,36 @@ def delegacja_do_wyszukania(s: Session, id_delegacji: str, u: Zolnierz):
     return d
 
 
+def oznacz_polaczenia(s: Session, d, kierunek: str, polaczenia: list[dict]) -> dict:
+    """Reguła z przeglądu PO: Tam – przyjazd nie po rozpoczęciu, Powrót – odjazd nie przed zakończeniem.
+
+    Połączenia niespełniające reguły są widoczne, ale nie można ich dodać (`powod_blokady`). Przejazd poza datami
+    delegacji jest dozwolony – `poza_terminem_delegacji` ostrzega, że tej doby nie obejmie rozliczenie należności.
+    """
+    granice = granice_przejazdu(s, d)
+    for p in polaczenia:
+        p["powod_blokady"] = powod_blokady_przejazdu(granice, kierunek, p["odjazd"], p["przyjazd"])
+        p["zgodny_z_terminem"] = p["powod_blokady"] is None
+        p["poza_terminem_delegacji"] = poza_terminem_delegacji(d, p["odjazd"].date())
+    return granice
+
+
 def wyszukaj_polaczenia(s: Session, d, kryteria: dict) -> dict:
-    try:
-        sprawdz_date_przejazdu(d, kryteria["data"])
-    except BladPodrozy as e:
-        raise HTTPException(422, str(e)) from e
     try:
         polaczenia = szukaj_polaczen(kryteria["skad"], kryteria["dokad"], kryteria["data"], kryteria["od_godziny"])
     except BladRozkladu as e:
         raise HTTPException(422, str(e)) from e
     except RozkladNiedostepny as e:
         raise HTTPException(503, str(e)) from e
-    deadline = termin(s, d) if kryteria["kierunek"] == "Tam" else None
-    for p in polaczenia:
-        p["zgodny_z_terminem"] = None if deadline is None else p["przyjazd"] <= deadline
-    return {"kryteria": kryteria, "termin_rozpoczecia": deadline, "zrodlo": ZRODLO, "polaczenia": polaczenia}
+    granica, opis = oznacz_polaczenia(s, d, kryteria["kierunek"], polaczenia)[kryteria["kierunek"]]
+    return {
+        "kryteria": kryteria,
+        "termin_rozpoczecia": termin(s, d),
+        "granica": {"moment": granica, "opis": opis},
+        "termin_delegacji": {"od": d.data_wyjazdu, "do": d.data_powrotu},
+        "zrodlo": ZRODLO,
+        "polaczenia": polaczenia,
+    }
 
 
 @router.get("/delegacje/{id_delegacji}/polaczenia-kolejowe")
@@ -254,17 +271,23 @@ async def przyjmij_polaczenie_kolejowe(
 ) -> WariantRozkladuIn:
     d = delegacja_do_wyszukania(s, id_delegacji, u)
     try:
-        sprawdz_date_przejazdu(d, wybor.data)
         p = znajdz_polaczenie(wybor.skad, wybor.dokad, wybor.data, wybor.id_kursu)
-    except BladPodrozy as e:
-        raise HTTPException(422, str(e)) from e
     except BladRozkladu as e:
         raise HTTPException(422, str(e)) from e
     except RozkladNiedostepny as e:
         raise HTTPException(503, str(e)) from e
     if p is None:
         raise HTTPException(409, "Tego połączenia nie ma już w rozkładzie dla podanych kryteriów. Wyszukaj ponownie.")
+    oznacz_polaczenia(s, d, wybor.kierunek, [p])
+    if p["powod_blokady"]:
+        raise HTTPException(422, "Tego połączenia nie można dodać. " + p["powod_blokady"])
     opis_kursu = " ".join(filter(None, (p["numer_pociagu"], p["nazwa"])))
+    uwaga_terminu = (
+        f" Przejazd poza terminem delegacji ({d.data_wyjazdu:%d.%m.%Y}–{d.data_powrotu:%d.%m.%Y}) – "
+        "doba przejazdu nie jest objęta rozliczeniem bez zmiany terminu delegacji."
+        if p["poza_terminem_delegacji"]
+        else ""
+    )
     wariant = WariantRozkladuIn(
         klucz=wybor.klucz,
         kierunek=wybor.kierunek,
@@ -280,7 +303,7 @@ async def przyjmij_polaczenie_kolejowe(
             f"Rozkład PKP PLK (Otwarte Dane Kolejowe): pociąg {opis_kursu}, "
             f"{p['stacja_odjazdu']} {p['odjazd']:%d.%m.%Y %H:%M} → {p['stacja_przyjazdu']} "
             f"{p['przyjazd']:%d.%m.%Y %H:%M}, bez przesiadek. Cenę biletu, punktualność i ocenę bezpieczeństwa "
-            "podał dodający. Bilet nie jest kupowany ani rezerwowany."
+            f"podał dodający. Bilet nie jest kupowany ani rezerwowany.{uwaga_terminu}"
         )[:1000],
         zrodlo_rozkladu="PKP PLK",
         numer_kursu=p["numer_pociagu"][:40],

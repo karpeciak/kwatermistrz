@@ -114,10 +114,50 @@ def wariant_z_komunikatu(dane: dict) -> WariantPodrozyIn:
     return (WariantRozkladuIn if "zrodlo_rozkladu" in pola else WariantPodrozyIn).model_validate(pola)
 
 
-def sprawdz_date_przejazdu(d: Delegacja, data_przejazdu: date) -> None:
-    """Przejazd z rozkładu mieści się w terminie delegacji (rozliczenie liczy należności z tych dat)."""
-    if not d.data_wyjazdu or not d.data_powrotu or not d.data_wyjazdu <= data_przejazdu <= d.data_powrotu:
-        raise BladPodrozy("Data przejazdu musi mieścić się w terminie delegacji")
+def granice_przejazdu(s: Session, d: Delegacja) -> dict:
+    """Najpóźniejszy przyjazd (Tam) i najwcześniejszy odjazd (Powrót) połączenia z rozkładu (przegląd PO, -229).
+
+    Data przejazdu może wykraczać poza termin delegacji (np. dojazd dzień wcześniej). Tam: przyjazd nie później
+    niż rozpoczęcie przedsięwzięcia. Powrót: odjazd nie wcześniej niż dzień zakończenia przedsięwzięcia (model nie ma
+    godziny zakończenia). Bez przedsięwzięcia w miejscu delegacji granicami są dzień wyjazdu i dzień powrotu.
+    """
+    p = s.get(Przedsiewziecie, d.id_przedsiewziecia) if d.id_przedsiewziecia else None
+    if not (p and nazwa_miejscowosci(p.miejscowosc) == nazwa_miejscowosci(d.miejsce_docelowe or "")):
+        p = None
+    rozpoczecie = termin(s, d)
+    if rozpoczecie is not None:
+        tam, opis_tam = rozpoczecie, f"po rozpoczęciu przedsięwzięcia ({rozpoczecie:%d.%m.%Y %H:%M})"
+    elif p is not None:
+        tam = datetime.combine(p.data_rozpoczecia + timedelta(days=1), time())
+        opis_tam = f"po dniu rozpoczęcia przedsięwzięcia ({p.data_rozpoczecia:%d.%m.%Y})"
+    else:
+        tam = datetime.combine(d.data_wyjazdu + timedelta(days=1), time())
+        opis_tam = f"po dniu wyjazdu delegacji ({d.data_wyjazdu:%d.%m.%Y})"
+    koniec = p.data_zakonczenia if p is not None else d.data_powrotu
+    opis_powrotu = (
+        f"przed dniem zakończenia przedsięwzięcia ({koniec:%d.%m.%Y})"
+        if p is not None
+        else f"przed dniem powrotu delegacji ({koniec:%d.%m.%Y})"
+    )
+    return {
+        "Tam": (tam, opis_tam),
+        "Powrót": (datetime.combine(koniec, time()), opis_powrotu),
+    }
+
+
+def powod_blokady_przejazdu(granice: dict, kierunek: str, odjazd: datetime, przyjazd: datetime) -> str | None:
+    """Dlaczego połączenia nie można dodać – None, gdy spełnia regułę dla kierunku."""
+    granica, opis = granice[kierunek]
+    if kierunek == "Tam" and przyjazd > granica:
+        return f"Przyjazd {przyjazd:%d.%m.%Y %H:%M} – {opis}."
+    if kierunek == "Powrót" and odjazd < granica:
+        return f"Odjazd {odjazd:%d.%m.%Y %H:%M} – {opis}."
+    return None
+
+
+def poza_terminem_delegacji(d: Delegacja, data_przejazdu: date) -> bool:
+    """Doba przejazdu poza datami delegacji nie jest objęta rozliczeniem należności."""
+    return not (d.data_wyjazdu <= data_przejazdu <= d.data_powrotu)
 
 
 def trasa_delegacji(s: Session, d: Delegacja) -> tuple[str, str]:

@@ -36,10 +36,11 @@ from ..podroze import (
     BladPodrozy,
     WariantRozkladuIn,
     WyborPodrozy,
+    granice_przejazdu,
     nazwa_miejscowosci,
     ocena,
+    powod_blokady_przejazdu,
     przejazdy,
-    sprawdz_date_przejazdu,
     sprawdz_decyzje,
     sprawdz_dodanie_wariantu,
     termin,
@@ -274,7 +275,12 @@ class AgentTransportu(Agent):
                 return
             sprawdz_dodanie_wariantu(s, d)
             if numer_kursu is not None:
-                sprawdz_date_przejazdu(d, data)
+                odjazd = datetime.combine(data, w.godzina_odjazdu)
+                blokada = powod_blokady_przejazdu(
+                    granice_przejazdu(s, d), w.kierunek, odjazd, odjazd + timedelta(minutes=w.czas_min)
+                )
+                if blokada:
+                    raise BladPodrozy(blokada)
         except (ValidationError, BladPodrozy) as e:
             raise BladProcesu(str(e)) from e
         przyjazd = datetime.combine(data, w.godzina_odjazdu) + timedelta(minutes=w.czas_min)
