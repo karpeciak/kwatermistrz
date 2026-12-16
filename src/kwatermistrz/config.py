@@ -39,5 +39,9 @@ class Settings(BaseSettings):
     wersja_api_modelu: str = "2024-10-21"
     limit_czasu_modelu_s: float = 10
 
+    # S22IT1S0P2-229: Otwarte Dane Kolejowe PKP PLK (klucz w nagłówku X-API-Key, w Azure sekret klucz-api-plk)
+    plk_api_url: str = "https://pdp-api.plk-sa.pl"
+    klucz_api_plk: SecretStr | None = None
+
 
 settings = Settings()
