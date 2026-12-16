@@ -1,5 +1,6 @@
 # Jeden obraz dla API i wszystkich agentów – różni je tylko polecenie startowe
-FROM python:3.12-slim
+# Oficjalny obraz Pythona z mirrora AWS ECR Public – bez logowania do Docker Hub (runner GitHuba dostawał tam 401/429)
+FROM public.ecr.aws/docker/library/python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
