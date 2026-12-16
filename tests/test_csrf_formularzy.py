@@ -7,6 +7,7 @@ from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj
 from sqlalchemy import func, select
 
 from kwatermistrz.api.main import app, get_broker
@@ -20,7 +21,7 @@ from kwatermistrz.sesje import CIASTECZKO, podpis
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
     with TestClient(app, follow_redirects=False) as c:
-        c.post("/app/logowanie", data={"id_zolnierza": "ZOL-003"})
+        zaloguj(c)
         yield c
     app.dependency_overrides.clear()
 
@@ -78,7 +79,7 @@ def test_natywny_formularz_i_autozapis_htmx_otrzymuja_token(klient):
 
 def test_token_z_poprzedniego_logowania_nie_dziala(klient):
     token = token_z_html(klient.get("/app/wnioski/nowy").text)
-    klient.post("/app/logowanie", data={"id_zolnierza": "ZOL-003"})
+    zaloguj(klient)
     r = klient.post("/app/wnioski/nowy/roboczy", data={"cel_wyjazdu": "kurs", "csrf": token})
     assert r.status_code == 403
     with sesja() as s:
@@ -108,7 +109,7 @@ def test_token_natywnego_formularza_rozliczenia_nie_gubi_danych(klient):
 
 
 def test_fragment_htmx_po_bledzie_zachowuje_token(klient, broker):
-    klient.post("/app/logowanie", data={"id_zolnierza": "ZOL-001"})
+    zaloguj(klient, "ZOL-001")
     with sesja() as s:
         s.add(
             Delegacja(
@@ -144,7 +145,7 @@ def test_plik_zamiast_tokena_jest_odrzucany(klient):
 
 
 def test_wygasla_sesja_autozapisu_przekierowuje_cala_strone(klient):
-    tresc = "ZOL-003.0.nonce"
+    tresc = "ZOL-003.1.0.nonce"
     token = tresc + "." + podpis(tresc, settings.session_secret.get_secret_value())
     klient.cookies.clear()
     klient.cookies.set(CIASTECZKO, token)

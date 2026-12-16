@@ -6,6 +6,7 @@ from datetime import date, time
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj as zaloguj_haslem
 from sqlalchemy import select
 
 from kwatermistrz.agents.koordynator import brakujace_elementy_organizacji
@@ -220,7 +221,7 @@ def klient(broker):
 
 
 def zaloguj(klient, osoba="ZOL-001"):
-    assert klient.post("/app/logowanie", data={"id_zolnierza": osoba}).status_code == 303
+    zaloguj_haslem(klient, osoba)
 
 
 def csrf(klient):
