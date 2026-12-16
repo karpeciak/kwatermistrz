@@ -15,11 +15,14 @@ dependencies = [
     "jinja2>=3.1",
     "python-multipart>=0.0.20",
     "tzdata>=2024.1",
+    "argon2-cffi>=23.1",
 ]
 
 [project.scripts]
 # Polecenie startowe bez argumentów z myślnikiem – Azure CLI nie przyjmuje `--args -m …`
 kwatermistrz-agenci = "kwatermistrz.agents.run:main"
+# Konta startowe i reset hasła (S22IT1S0P2-176) – hasła tylko w terminalu administratora
+kwatermistrz-konta = "kwatermistrz.konta:main"
 
 [project.optional-dependencies]
 dev = [

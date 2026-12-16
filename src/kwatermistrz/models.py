@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Time
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, teraz
@@ -127,6 +128,29 @@ class Zolnierz(Base):
     # Struktura podległości (S22IT1S0P2-13)
     id_przelozonego: Mapped[str | None] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
     id_zastepcy: Mapped[str | None] = mapped_column(ForeignKey("zolnierz.id_zolnierza"))
+
+
+class Konto(Base):
+    """Konto logowania żołnierza (S22IT1S0P2-176). Hasło wyłącznie jako skrót argon2id – nigdy jawnie.
+
+    Dane logowania są oddzielone od danych kadrowych (`zolnierz`), żeby ewidencja i agenci nie czytali skrótów.
+    """
+
+    __tablename__ = "konto"
+
+    id_zolnierza: Mapped[str] = mapped_column(ForeignKey("zolnierz.id_zolnierza"), primary_key=True)
+    login: Mapped[str] = mapped_column(String(50), unique=True)
+    skrot_hasla: Mapped[str] = mapped_column(String(255))
+    wymaga_zmiany_hasla: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    aktywne: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    nieudane_proby: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    zablokowane_do: Mapped[datetime | None] = mapped_column(DateTime)
+    # Podbicie unieważnia wszystkie wydane sesje (zmiana hasła, „wyloguj wszędzie”)
+    wersja_sesji: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    data_zmiany_hasla: Mapped[datetime] = mapped_column(DateTime, default=teraz)
+    ostatnie_logowanie: Mapped[datetime | None] = mapped_column(DateTime)
+    data_utworzenia: Mapped[datetime] = mapped_column(DateTime, default=teraz)
+    id_tworzacego: Mapped[str | None] = mapped_column(String(20))
 
 
 class PrzynaleznoscJednostki(Base):
