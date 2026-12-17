@@ -403,6 +403,9 @@ class Rozliczenie(Base):
     faktyczny_powrot: Mapped[datetime | None] = mapped_column(DateTime)
     zapewnione_posilki: Mapped[dict] = mapped_column(JSON, default=dict)  # {"śniadanie": 3, "obiad": 2}
     bezplatne_zakwaterowanie: Mapped[bool] = mapped_column(Boolean, default=False)
+    # S22IT1S0P2-241: przejechane km pojazdem prywatnym (tam i z powrotem) – zwrot km × 1,15 zł/km
+    km_pojazdu_prywatnego: Mapped[int | None] = mapped_column(Integer)
+    zrodlo_km_pojazdu: Mapped[str | None] = mapped_column(String(120))
     # Wyliczenie należności
     dieta: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     zwrot_przejazdu: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
