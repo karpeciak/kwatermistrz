@@ -52,6 +52,7 @@ from ..api.rozliczenia import (
     zlec_weryfikacje,
     zlec_wyliczenie,
 )
+from ..api.rozliczenia import km_pojazdu_prywatnego as km_pojazdu_prywatnego_rozliczenia
 from ..api.schemas import WniosekIn, ZmianaPrzynaleznosciIn
 from ..api.wnioski import (
     etap_przygotowania,
@@ -71,6 +72,7 @@ from ..api.zatwierdzenia import (
 from ..api.zolnierze import ZolnierzIn, zarejestruj_zolnierza
 from ..config import settings
 from ..db import godzina_lokalna, teraz
+from ..kilometrowka import opis_kilometrowki, podroz_pojazdem_prywatnym, propozycja_km
 from ..konta import MIN_DLUGOSC_HASLA
 from ..logowanie import BladLogowania, BladZmianyHasla, zaloguj_haslem, zmien_haslo
 from ..messaging import Broker, Komunikat
@@ -949,8 +951,6 @@ async def zloz_nowy_wniosek(
     podstawa_data_rozkazu: str = Form(""),
     srodek_transportu: str = Form("kolej"),
     potrzeba_zakwaterowania: bool = Form(False),
-    nr_rejestracyjny: str = Form(""),
-    pojemnosc_silnika: str = Form(""),
     klucz_idempotencji: str = Form("", max_length=64),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
@@ -972,7 +972,7 @@ async def zloz_nowy_wniosek(
         data_powrotu=data_powrotu or None,
         srodek_transportu=srodek_transportu or None,
         potrzeba_zakwaterowania=potrzeba_zakwaterowania,
-        dane_transportu=dane_pojazdu(srodek_transportu, nr_rejestracyjny, pojemnosc_silnika),
+        dane_transportu={},  # S22IT1S0P2-241: pojazd prywatny bez danych pojazdu
         podstawa_numer_rozkazu=podstawa_numer_rozkazu or None,
         podstawa_data_rozkazu=podstawa_data_rozkazu or None,
     )
@@ -1047,14 +1047,6 @@ def odpowiedz_bledu_zapisu(
     return odpowiedz
 
 
-def dane_pojazdu(srodek_transportu: str, nr_rejestracyjny: str, pojemnosc_silnika: str) -> dict[str, str]:
-    """Dane pojazdu prywatnego (S22IT1S0P2-12) – tylko gdy wybrano ten środek transportu."""
-    if srodek_transportu != "samochód prywatny":
-        return {}
-    dane = {"nr_rejestracyjny": nr_rejestracyjny.strip(), "pojemnosc_silnika": pojemnosc_silnika.strip()}
-    return {pole: wartosc for pole, wartosc in dane.items() if wartosc}
-
-
 @router.post("/wnioski/nowy/podsumowanie", response_class=HTMLResponse)
 def podsumowanie_wniosku(
     request: Request,
@@ -1068,8 +1060,6 @@ def podsumowanie_wniosku(
     podstawa_data_rozkazu: str = Form(""),
     srodek_transportu: str = Form("kolej"),
     potrzeba_zakwaterowania: bool = Form(False),
-    nr_rejestracyjny: str = Form(""),
-    pojemnosc_silnika: str = Form(""),
     klucz_idempotencji: str = Form("", max_length=64),
     s: Session = Depends(get_sesja),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
@@ -1086,7 +1076,7 @@ def podsumowanie_wniosku(
         "podstawa_data_rozkazu": podstawa_data_rozkazu,
         "srodek_transportu": srodek_transportu,
         "potrzeba_zakwaterowania": potrzeba_zakwaterowania,
-        "dane_transportu": dane_pojazdu(srodek_transportu, nr_rejestracyjny, pojemnosc_silnika),
+        "dane_transportu": {},  # S22IT1S0P2-241
     }
     jednostka = s.get(Jednostka, uzytkownik.id_jednostki)
     bledy = [] if popraw else waliduj_wniosek(w, jednostka=uzytkownik.id_jednostki, wymagaj_podstawy=True)
@@ -1138,11 +1128,7 @@ def dane_z_formularza(formularz) -> dict:
     """Dane wniosku z formularza w postaci zapisywanej w wersji roboczej."""
     w = {pole: str(formularz.get(pole) or "").strip() for pole in POLA_WNIOSKU}
     w["potrzeba_zakwaterowania"] = formularz.get("potrzeba_zakwaterowania") == "true"
-    w["dane_transportu"] = dane_pojazdu(
-        w["srodek_transportu"],
-        str(formularz.get("nr_rejestracyjny") or ""),
-        str(formularz.get("pojemnosc_silnika") or ""),
-    )
+    w["dane_transportu"] = {}  # S22IT1S0P2-241: pojazd prywatny bez danych pojazdu
     return w
 
 
@@ -1416,6 +1402,12 @@ def szczegoly_rozliczenia(s: Session, d: Delegacja) -> dict:
         "korekty": korekty,
         "czas_z_przejazdow": czas,
         "zrodlo_czasu": zrodlo,
+        # S22IT1S0P2-241: pojazd prywatny – km tam i z powrotem × 1,15 zł/km
+        "pojazd_prywatny": podroz_pojazdem_prywatnym(s, d),
+        "propozycja_km": propozycja_km(s, d) if podroz_pojazdem_prywatnym(s, d) else None,
+        "opis_kilometrowki": opis_kilometrowki(rozliczenie.km_pojazdu_prywatnego, rozliczenie.zrodlo_km_pojazdu)
+        if rozliczenie is not None and rozliczenie.km_pojazdu_prywatnego
+        else None,
     }
 
 
@@ -1467,6 +1459,7 @@ async def zapisz_podroz_w_interfejsie(
     obiady: str = Form("0"),
     kolacje: str = Form("0"),
     bezplatne_zakwaterowanie: bool = Form(False),
+    km_pojazdu_prywatnego: str = Form(""),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
@@ -1491,10 +1484,20 @@ async def zapisz_podroz_w_interfejsie(
         komunikat = "Powrót musi nastąpić po wyjeździe."
     elif None in liczby.values():
         komunikat = "Liczba posiłków musi być liczbą całkowitą, nie mniejszą niż 0."
+    km = None
+    if not komunikat:
+        # S22IT1S0P2-241: puste pole = km z odległości trasy; inna liczba = faktycznie przejechane km (2a)
+        try:
+            podane = int(km_pojazdu_prywatnego) if km_pojazdu_prywatnego.strip() else None
+            if podane is not None and not 1 <= podane <= 10000:
+                raise ValueError("Liczba km musi mieścić się w zakresie 1–10000.")
+            km = km_pojazdu_prywatnego_rozliczenia(s, kontekst["d"], podane)
+        except ValueError as e:
+            komunikat = str(e) if "km" in str(e) else "Liczba km musi być liczbą całkowitą."
     if komunikat:
         return strona(request, s, "rozliczenie.html", uzytkownik, **kontekst, komunikat=komunikat, blad=True)
 
-    zapisz_podroz(s, kontekst["d"], wyjazd, powrot, liczby, bezplatne_zakwaterowanie)
+    zapisz_podroz(s, kontekst["d"], wyjazd, powrot, liczby, bezplatne_zakwaterowanie, km)
     await zlec_wyliczenie(s, broker, kontekst["d"])
     return RedirectResponse(f"/app/wnioski/{id_delegacji}/rozliczenie?wynik={WYNIK_PODROZ_ZAPISANA}", status_code=303)
 
