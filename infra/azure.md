@@ -20,7 +20,7 @@ ich zmiany trafiają tu automatycznie po scaleniu pull requesta do `main`.
 | Tożsamość wdrożeń | `kwatermistrz-github` | Entra ID | rola Contributor tylko w `kwatermistrz-rg` |
 
 **Adres aplikacji:** https://kw-api.livelyflower-540bc67c.francecentral.azurecontainerapps.io
-(dokumentacja interaktywna: `/docs`).
+(dokumentacja interaktywna: `/docs`, tylko dla administratora).
 
 ```
 merge do main ─▶ GitHub Actions: test ─▶ build (obraz do ghcr.io) ─▶ deploy (OIDC, bez haseł)

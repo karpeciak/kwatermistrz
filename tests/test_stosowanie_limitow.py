@@ -83,7 +83,7 @@ def test_dwa_okresy_nie_przenosza_wykorzystania_i_niezalezne_zatwierdzenie(broke
         przelozony = s.get(Zolnierz, "ZOL-001")
         assert budzet_jednostki(s, przelozony, data_wyjazdu=date(2027, 3, 31)).pozostaly == Decimal("1000")
         assert budzet_jednostki(s, przelozony, data_wyjazdu=date(2027, 4, 1)).pozostaly == Decimal("10000")
-        ekran = zestawienie_do_zatwierdzenia("ZOL-001", s)
+        ekran = zestawienie_do_zatwierdzenia("ZOL-001", s, przelozony)
         budzety = {w["id_delegacji"]: w["budzet_dnia"].pozostaly for w in ekran["wnioski"]}
         assert budzety == {"DEL-DRUGI-OKRES": Decimal("10000"), "DEL-PIERWSZY-OCZEKUJACY": Decimal("1000")}
         wynik = asyncio.run(

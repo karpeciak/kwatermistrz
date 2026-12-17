@@ -158,7 +158,11 @@ def test_decyzja_jest_rejestrowana_tylko_raz(klient, broker):
 def test_decyzja_osoby_nieuprawnionej_jest_pomijana(klient, broker):
     id_d = dodaj_wniosek()
 
-    assert decyduj_api(klient, id_d, "Zgoda", id_osoby="ZOL-004").status_code == 202
+    assert decyduj_api(klient, id_d, "Zgoda", id_osoby="ZOL-004").status_code == 403  # S22IT1S0P2-182
+    assert broker.wyslane == []
+    # Agent sprawdza uprawnienie niezależnie od API
+    dane = {"id_osoby": "ZOL-004", "decyzja": "Zgoda", "koszt": "470.00"}
+    broker.wyslane.append(Komunikat(typ=Typ.DECYZJA_PRZELOZONEGO, id_delegacji=id_d, dane=dane))
     dostarcz(broker)
 
     d = delegacja(id_d)

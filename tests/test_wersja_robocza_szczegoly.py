@@ -163,7 +163,7 @@ def test_rezygnacja_bez_wersji_roboczej(klient):
 
 
 def test_api_wersji_roboczej_bledy(klient):
-    assert klient.put("/wnioskodawcy/ZOL-BRAK/wersja-robocza", json={"dane": {}}).status_code == 404
+    assert klient.put("/wnioskodawcy/ZOL-BRAK/wersja-robocza", json={"dane": {}}).status_code == 403
     assert klient.delete("/wnioskodawcy/ZOL-003/wersja-robocza").status_code == 404
     r = klient.put("/wnioskodawcy/ZOL-003/wersja-robocza", json={"dane": {}, "etap_przygotowania": "gotowe"})
     assert r.status_code == 422
@@ -177,4 +177,4 @@ def test_api_jawny_etap_i_widocznosc_tylko_wlasnej_wersji(klient):
     )
     assert r.status_code == 200 and r.json()["etap_przygotowania"] == "podsumowanie"
     assert klient.get("/wnioskodawcy/ZOL-003/wersja-robocza").json()["dane"] == {"cel_wyjazdu": "kurs"}
-    assert klient.get("/wnioskodawcy/ZOL-004/wersja-robocza").status_code == 404
+    assert klient.get("/wnioskodawcy/ZOL-004/wersja-robocza").status_code == 403

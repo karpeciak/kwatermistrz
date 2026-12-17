@@ -72,7 +72,7 @@ docker compose up --build
 ```
 
 - aplikacja: http://localhost:8000/app
-- API i dokumentacja: http://localhost:8000/docs
+- API i dokumentacja: http://localhost:8000/docs (po zalogowaniu jako `DEMO-ADMIN`)
 - panel RabbitMQ: http://localhost:15672 (guest / guest)
 
 Do logowania potrzebujesz kont. Załóż je raz na swojej bazie – hasła startowe zobaczysz tylko w terminalu:

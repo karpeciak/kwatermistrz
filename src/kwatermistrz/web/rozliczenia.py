@@ -5,14 +5,13 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..api.rozliczenia import PRZEKAZANE
 from ..api.zaleznosci import get_sesja
-from ..models import Delegacja, Rozliczenie, StatusRozliczenia, Zolnierz
+from ..models import Delegacja, Rozliczenie, Zolnierz
 from ..uprawnienia import OdmowaDostepu, Operacja, wymagaj
 from .strony import biezacy_uzytkownik, strona, szczegoly_rozliczenia
 
 router = APIRouter(prefix="/app/rozliczenia", include_in_schema=False)
-
-PRZEKAZANE = (StatusRozliczenia.PRZEKAZANE, StatusRozliczenia.PRZEKAZANE_Z_ZASTRZEZENIAMI)
 
 
 def przekazane_rozliczenia(s: Session, id_jednostki: str) -> list[tuple[Rozliczenie, Delegacja, Zolnierz]]:

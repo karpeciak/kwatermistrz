@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -25,7 +26,8 @@ WNIOSEK = {
 @pytest.fixture
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app) as c:
+    with TestClient(app, follow_redirects=False) as c:
+        zaloguj_z_csrf(c, "ZOL-003")
         yield c
     app.dependency_overrides.clear()
 
@@ -113,10 +115,13 @@ def test_inny_blad_integralnosci_nie_jest_traktowany_jak_udane_ponowienie(broker
         assert broker.wyslane == []
 
 
-def test_nieznany_zolnierz(klient):
-    assert klient.post("/wnioski", json={**WNIOSEK, "id_zolnierza": "ZOL-999"}).status_code == 404
+def test_wniosek_tylko_we_wlasnym_imieniu(klient, broker):
+    for id_zolnierza in ("ZOL-004", "ZOL-999"):
+        assert klient.post("/wnioski", json={**WNIOSEK, "id_zolnierza": id_zolnierza}).status_code == 403
+    assert broker.wyslane == []
 
 
 def test_decyzja_dla_nieistniejacej_delegacji(klient):
+    zaloguj_z_csrf(klient, "ZOL-001")
     r = klient.post("/delegacje/DEL-X/decyzja", json={"id_osoby": "ZOL-001", "decyzja": "Zgoda"})
     assert r.status_code == 404

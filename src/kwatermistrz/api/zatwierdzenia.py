@@ -21,10 +21,12 @@ from ..limity_finansowe import budzet_i_wykorzystanie, limit_na_dzien
 from ..messaging import Broker, Komunikat, Typ
 from ..models import Delegacja, Jednostka, LogDecyzji, LogOperacji, Status, Zolnierz
 from ..stawki import szacuj_koszt
+from ..uprawnienia import OdmowaDostepu, jest_zatwierdzajacym, wymagaj_siebie, wymagaj_zatwierdzania
 from .schemas import DecyzjaIn
-from .zaleznosci import get_broker, get_sesja, pobierz_delegacje
+from .zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, uzytkownik_sesji
 
-router = APIRouter(tags=["Zatwierdzanie"])
+# S22IT1S0P2-182: każdy endpoint wymaga sesji, a zapis także tokenu formularza
+router = APIRouter(tags=["Zatwierdzanie"], dependencies=[Depends(uzytkownik_sesji), Depends(chron_formularze)])
 
 RODZAJE_DECYZJI = ("Zgoda", "Odmowa", "Do uzupełnienia")
 
@@ -35,8 +37,12 @@ async def decyzja_przelozonego(
     decyzja: DecyzjaIn,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
-    pobierz_delegacje(s, id_delegacji)
+    d = dostep_do_podrozy(s, id_delegacji, uzytkownik)
+    if not jest_zatwierdzajacym(uzytkownik, d):
+        raise OdmowaDostepu(403, "O wniosku decyduje przełożony")
+    wymagaj_siebie(uzytkownik, decyzja.id_osoby)
     await broker.publikuj(Komunikat(typ=Typ.DECYZJA_PRZELOZONEGO, id_delegacji=id_delegacji, dane=decyzja.model_dump()))
     return {"przyjeto": True}
 
@@ -203,17 +209,13 @@ class DecyzjaZbiorczaIn(BaseModel):
     uzasadnienie: str | None = None
 
 
-def pobierz_zolnierza(s: Session, id_osoby: str) -> Zolnierz:
-    z = s.get(Zolnierz, id_osoby)
-    if z is None:
-        raise HTTPException(404, f"Nie znaleziono żołnierza {id_osoby}")
-    return z
-
-
 @router.get("/przelozeni/{id_osoby}/do-zatwierdzenia")
-def zestawienie_do_zatwierdzenia(id_osoby: str, s: Session = Depends(get_sesja)):
+def zestawienie_do_zatwierdzenia(
+    id_osoby: str, s: Session = Depends(get_sesja), przelozony: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Wnioski oczekujące na decyzję przełożonego z szacowanym kosztem i budżetem jednostki (S22IT1S0P2-35)."""
-    przelozony = pobierz_zolnierza(s, id_osoby)
+    wymagaj_siebie(przelozony, id_osoby)
+    wymagaj_zatwierdzania(s, przelozony)
     wnioski = oczekujace_na_decyzje(s, id_osoby)
     wstrzymane = wstrzymane_z_powodu_budzetu(s, [d.id_delegacji for d in wnioski])
     budzet = budzet_jednostki(s, przelozony)
@@ -250,9 +252,11 @@ async def decyzja_zbiorcza_api(
     dane: DecyzjaZbiorczaIn,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    przelozony: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Jedna decyzja przełożonego dla wielu wniosków (S22IT1S0P2-35)."""
-    przelozony = pobierz_zolnierza(s, dane.id_osoby)
+    wymagaj_siebie(przelozony, dane.id_osoby)
+    wymagaj_zatwierdzania(s, przelozony)
     wynik = await decyzja_zbiorcza(s, broker, przelozony, dane.wnioski, dane.decyzja, dane.uzasadnienie)
     if wynik.blad and not wynik.wstrzymane:
         raise HTTPException(400, wynik.komunikat)

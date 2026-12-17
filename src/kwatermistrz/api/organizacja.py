@@ -105,7 +105,15 @@ from ..przynaleznosc import jednostka_delegacji
 from ..rozklad_plk import ZRODLO, BladRozkladu, RozkladNiedostepny, szukaj_polaczen, znajdz_polaczenie
 from ..uprawnienia import OdmowaDostepu, jest_delegowanym
 from .integracje import uwierzytelnij_integracje, wymagaj_integracji
-from .zaleznosci import dostep_do_podrozy, get_broker, get_sesja, pobierz_delegacje, sprawdz_csrf, uzytkownik_sesji
+from .zaleznosci import (
+    dostep_delegowanego,
+    dostep_do_podrozy,
+    get_broker,
+    get_sesja,
+    pobierz_delegacje,
+    sprawdz_csrf,
+    uzytkownik_sesji,
+)
 
 router = APIRouter(tags=["Organizacja wyjazdu"])
 
@@ -547,9 +555,11 @@ async def wybor_przejazdu_alternatywnego(
 
 
 @router.get("/delegacje/{id_delegacji}/polecenie")
-def polecenie_wyjazdu(id_delegacji: str, s: Session = Depends(get_sesja)):
+def polecenie_wyjazdu(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Polecenie wyjazdu służbowego sporządzone przez Agenta Wniosków po zatwierdzeniu wniosku."""
-    pobierz_delegacje(s, id_delegacji)
+    dostep_do_podrozy(s, id_delegacji, uzytkownik)
     p = s.scalar(select(PolecenieWyjazdu).where(PolecenieWyjazdu.id_delegacji == id_delegacji))
     if p is None:
         raise HTTPException(404, "Polecenie wyjazdu nie zostało jeszcze sporządzone")
@@ -571,9 +581,11 @@ class WyborZakwaterowaniaIn(BaseModel):
 
 
 @router.get("/delegacje/{id_delegacji}/zakwaterowanie")
-def propozycje_zakwaterowania(id_delegacji: str, s: Session = Depends(get_sesja)):
+def propozycje_zakwaterowania(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Propozycje Agenta Zakwaterowania: obiekty w limicie, a gdy ich brak – warianty wymagające odstępstwa."""
-    pobierz_delegacje(s, id_delegacji)
+    dostep_do_podrozy(s, id_delegacji, uzytkownik)
     noclegi = s.scalars(
         select(Zakwaterowanie)
         .where(Zakwaterowanie.id_delegacji == id_delegacji)
@@ -603,11 +615,14 @@ def propozycje_zakwaterowania(id_delegacji: str, s: Session = Depends(get_sesja)
 async def wybierz_zakwaterowanie(
     id_delegacji: str,
     wybor: WyborZakwaterowaniaIn,
+    request: Request,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Wybór obiektu przez delegowanego; wariant z odstępstwem (3a) wymaga uzasadnienia i trafia do przełożonego."""
-    d = pobierz_delegacje(s, id_delegacji)
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    d = dostep_delegowanego(s, id_delegacji, uzytkownik, "Zakwaterowanie wybiera delegowany")
     if d.status != Status.ZATWIERDZONY:
         raise HTTPException(409, "Zakwaterowanie wybiera się po zatwierdzeniu wniosku")
     z = s.get(Zakwaterowanie, wybor.id_zakwaterowania)

@@ -8,7 +8,7 @@ do rozliczenia należności. Projekt zespołowy S22IT1S0P2 (WAT), Product Owner:
 | Potrzebujesz… | Zajrzyj do |
 |---|---|
 | Zobaczyć działającą aplikację | https://kw-api.livelyflower-540bc67c.francecentral.azurecontainerapps.io/app |
-| Dokumentację API (interaktywną) | https://kw-api.livelyflower-540bc67c.francecentral.azurecontainerapps.io/docs |
+| Dokumentację API (interaktywną, po zalogowaniu jako administrator) | https://kw-api.livelyflower-540bc67c.francecentral.azurecontainerapps.io/docs |
 | **Zacząć pracę jako deweloper** – instalacja, pierwsze uruchomienie, gałęzie, pull requesty, migracje bazy | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Sprawdzić, kto w sprincie pracuje w których plikach | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Korzystać z modelu AI (Azure AI Foundry), rozkładów PKP PLK lub hoteli LiteAPI | [Integracje zewnętrzne](#integracje-zewnętrzne-ai-pkp-plk-liteapi) poniżej |
