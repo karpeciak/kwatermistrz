@@ -20,6 +20,7 @@ from kwatermistrz.models import (
     ZdarzenieBezpieczenstwa,
     Zolnierz,
 )
+from kwatermistrz.zdarzenia import ODMOWA_DOSTEPU
 
 PUBLICZNE = {("get", "/health")}
 ENDPOINTY = sorted(
@@ -81,7 +82,7 @@ def rozliczenie(status: str) -> None:
 
 def odmowy() -> list[ZdarzenieBezpieczenstwa]:
     with sesja() as s:
-        return list(s.scalars(select(ZdarzenieBezpieczenstwa).order_by(ZdarzenieBezpieczenstwa.id_zdarzenia)))
+        return list(s.scalars(select(ZdarzenieBezpieczenstwa).filter_by(rodzaj=ODMOWA_DOSTEPU)))
 
 
 # ---------------------------------------------------------------- 401

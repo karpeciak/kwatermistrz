@@ -492,14 +492,14 @@ class LogDecyzji(Base):
 
 
 class ZdarzenieBezpieczenstwa(Base):
-    """Odmowa dostępu albo zmiana roli (S22IT1S0P2-181). Bez haseł i tokenów."""
+    """Logowanie, blokada, odmowa dostępu, zmiana hasła lub roli (S22IT1S0P2-181, -194). Bez haseł i tokenów."""
 
     __tablename__ = "zdarzenie_bezpieczenstwa"
 
     id_zdarzenia: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     znacznik_czasu: Mapped[datetime] = mapped_column(DateTime, default=teraz, index=True)
     rodzaj: Mapped[str] = mapped_column(String(40))
-    # Bez klucza obcego: puste dla polecenia z terminala, a w -194 także loginy, których nie ma w bazie
+    # Bez klucza obcego – dziennik nie zależy od innych tabel. Puste: polecenie z terminala albo nieznany login
     id_uzytkownika: Mapped[str | None] = mapped_column(String(50), index=True)
     adres_ip: Mapped[str | None] = mapped_column(String(45))
     szczegoly: Mapped[str] = mapped_column(Text)

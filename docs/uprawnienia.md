@@ -36,6 +36,7 @@ Uprawnienia mają dwa źródła:
 | Przynależność: podgląd | własna | bezpośredni podwładni | – | – | – | swoja jednostka |
 | Przynależność: zmiana jednostki | – | bezpośredni podwładni | – | – | – | – |
 | Role: nadanie i odebranie | – | – | – | – | tak, oprócz własnej | – |
+| Dziennik zdarzeń bezpieczeństwa | – | – | – | – | tak | – |
 | Dokumentacja API | – | – | – | – | tak | – |
 | Zmiana własnego hasła | tak | – | – | – | – | – |
 | Konto: założenie nowemu żołnierzowi² | – | – | – | – | – | swoja jednostka |
@@ -49,9 +50,28 @@ o przekazanej sprawie, a ekranu do odpowiedzi jeszcze nie ma.<br>
 ## Odmowa dostępu
 
 - Niedozwolony ekran lub operacja: **403**. Cudza delegacja: **404**, żeby nie zdradzać, że istnieje.
-- Obie odmowy trafiają do tabeli `zdarzenie_bezpieczenstwa`: czas, użytkownik, adres IP, metoda i adres strony.
-  Zapisuje się tam też każda zmiana roli. Ekran do przeglądania zdarzeń powstaje w S22IT1S0P2-194.
+- Obie odmowy trafiają do dziennika zdarzeń bezpieczeństwa: czas, użytkownik, adres IP, metoda i adres strony.
 - Brak logowania: **401** w API, a w aplikacji przejście do strony logowania.
+
+## Dziennik zdarzeń bezpieczeństwa (S22IT1S0P2-194)
+
+Ekran **Dziennik** (`/app/dziennik`) widzi tylko administrator. Filtruje po użytkowniku i dniach (czas polski).
+Dane są w tabeli `zdarzenie_bezpieczenstwa`.
+
+| Zdarzenie | Kiedy się zapisuje |
+|---|---|
+| Logowanie | udane logowanie, z informacją, czy hasłem startowym |
+| Nieudane logowanie | błędne hasło (także przy zmianie hasła), konto zablokowane, nieaktywne lub nieistniejące |
+| Blokada konta | 5 nieudanych prób z rzędu, z godziną końca blokady |
+| Zmiana hasła | własna zmiana, założenie konta i reset poleceniem `kwatermistrz-konta` |
+| Odmowa dostępu | odpowiedzi 403 i 404 z braku uprawnień |
+| Zmiana roli | ekran **Role** i polecenie `kwatermistrz-konta rola` |
+
+- Kolumna „Użytkownik” to osoba, która wykonała operację. Filtr znajduje też zmiany roli i hasła **na** koncie tej osoby.
+- „–” w tej kolumnie to polecenie z terminala bez `--operator` albo logowanie z nieznanym identyfikatorem.
+  Takiego identyfikatora nie zapisujemy, bo ktoś mógł wpisać w to pole hasło.
+- Dziennik nie zawiera haseł, skrótów haseł, tokenów ani parametrów adresu.
+- Wpisów nie da się zmienić ani usunąć w aplikacji. Czasu ich przechowywania jeszcze nie ustalono.
 
 ## REST API (S22IT1S0P2-182)
 
@@ -60,6 +80,7 @@ W API obowiązuje ta sama macierz co na ekranach.
 - **Każdy endpoint wymaga sesji** z `/app/logowanie`. Wyjątki: `/health` oraz integracje dostawców, które podają klucz
   w nagłówku `X-API-Key` (odwołanie przejazdu, zmiana terminu zadania, zmiany usług).
 - **Zapis** wymaga też nagłówka `X-CSRF-Token` z wartością pola `csrf` z dowolnego formularza aplikacji.
+  „Try it out” w `/docs` go nie wysyła, więc działa tylko dla odczytu, a zapis kończy się odpowiedzią 403.
 - **Identyfikator osoby** w żądaniu (`id_zolnierza`, `id_osoby`) musi być identyfikatorem zalogowanego. Inny daje 403.
 - **Wniosek** czyta delegowany i osoba, do której trafił do decyzji. **Rozliczenie** czyta delegowany, a po przekazaniu
   także księgowy tej samej jednostki.

@@ -45,6 +45,7 @@ class Operacja(StrEnum):
     ROZLICZENIA_PRZEKAZANE = "rozliczenia.przekazane"
     ROLE_NADAWANIE = "role.nadawanie"
     DOKUMENTACJA_API = "api.dokumentacja"
+    DZIENNIK_PODGLAD = "dziennik.podglad"
 
 
 class Zakres(StrEnum):
@@ -72,6 +73,7 @@ UPRAWNIENIA: dict[str, dict[Operacja, Zakres]] = {
         Operacja.ZOLNIERZE_WSZYSTKIE_JEDNOSTKI: Zakres.WSZYSTKO,
         Operacja.ROLE_NADAWANIE: Zakres.WSZYSTKO,
         Operacja.DOKUMENTACJA_API: Zakres.WSZYSTKO,
+        Operacja.DZIENNIK_PODGLAD: Zakres.WSZYSTKO,
     },
 }
 
