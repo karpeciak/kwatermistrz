@@ -26,6 +26,7 @@ from .db import teraz
 from .models import Konto, Zolnierz
 from .role import nazwa_roli, zmien_role
 from .uprawnienia import Rola
+from .zdarzenia import ZMIANA_HASLA, dotyczy, zapisz_zdarzenie
 
 DLUGOSC_HASLA_STARTOWEGO = 16
 MIN_DLUGOSC_HASLA = 12
@@ -88,7 +89,9 @@ def opis_roli(s: Session, z: Zolnierz) -> str:
 
 def _nadaj(s: Session, z: Zolnierz, konto: Konto | None, id_tworzacego: str | None) -> HasloStartowe:
     haslo = generuj_haslo()
+    opis = "nowe hasło startowe"
     if konto is None:
+        opis = "konto założone, hasło startowe"
         konto = Konto(id_zolnierza=z.id_zolnierza, login=z.id_zolnierza, id_tworzacego=id_tworzacego)
         s.add(konto)
     konto.skrot_hasla = haszuj_haslo(haslo)
@@ -97,6 +100,7 @@ def _nadaj(s: Session, z: Zolnierz, konto: Konto | None, id_tworzacego: str | No
     konto.zablokowane_do = None
     konto.data_zmiany_hasla = teraz()
     konto.wersja_sesji = (konto.wersja_sesji or 0) + 1  # stare sesje przestają działać
+    zapisz_zdarzenie(s, ZMIANA_HASLA, id_uzytkownika=id_tworzacego, szczegoly=dotyczy(z.id_zolnierza, opis))
     return HasloStartowe(konto.login, f"{z.stopien} {z.imie_nazwisko}", opis_roli(s, z), haslo)
 
 

@@ -47,6 +47,7 @@ EKRANY = {
     LIMITY: {"kwatermistrz", "księgowy"},
     "/app/rozliczenia": {"księgowy"},
     "/app/role": {"administrator"},
+    "/app/dziennik": {"administrator"},
 }
 
 

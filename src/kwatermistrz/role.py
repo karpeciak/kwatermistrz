@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from .models import Zolnierz
 from .uprawnienia import NAZWY_ROL, Rola
-from .zdarzenia import ZMIANA_ROLI, zapisz_zdarzenie
+from .zdarzenia import ZMIANA_ROLI, dotyczy, zapisz_zdarzenie
 
 
 class BladRoli(ValueError):
@@ -30,7 +30,7 @@ def zmien_role(s: Session, z: Zolnierz, rola: str | None, *, id_operatora: str |
         s,
         ZMIANA_ROLI,
         id_uzytkownika=id_operatora,
-        szczegoly=f"{z.id_zolnierza}: {nazwa_roli(poprzednia)} → {nazwa_roli(nowa)}",
+        szczegoly=dotyczy(z.id_zolnierza, f"{nazwa_roli(poprzednia)} → {nazwa_roli(nowa)}"),
         ip=ip,
     )
     return True
