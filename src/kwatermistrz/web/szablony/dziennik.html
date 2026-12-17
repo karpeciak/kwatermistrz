@@ -1,0 +1,51 @@
+{% extends "baza.html" %}
+{% block tytul %}Dziennik zdarzeń bezpieczeństwa{% endblock %}
+{% block tresc %}
+<h2>Dziennik zdarzeń bezpieczeństwa</h2>
+<form method="get" action="/app/dziennik">
+  <div class="grid">
+    <label>Użytkownik
+      <select name="osoba">
+        <option value="">Wszyscy</option>
+        {% for z in zolnierze %}
+        <option value="{{ z.id_zolnierza }}"{% if filtry.osoba == z.id_zolnierza %} selected{% endif %}>{{ z.id_zolnierza }} – {{ nazwiska[z.id_zolnierza] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Od dnia<input type="date" name="od" value="{{ filtry.od }}"></label>
+    <label>Do dnia<input type="date" name="do" value="{{ filtry.do }}"></label>
+  </div>
+  <button type="submit">Filtruj</button>
+  <a href="/app/dziennik">Wyczyść filtry</a>
+</form>
+{% if blad %}
+<p class="bledy" role="alert">{{ blad }}</p>
+{% elif not zdarzenia %}
+<p>Brak zdarzeń dla wybranych filtrów.</p>
+{% else %}
+<div class="overflow-auto">
+  <table>
+    <thead>
+      <tr><th scope="col">Czas</th><th scope="col">Zdarzenie</th><th scope="col">Użytkownik</th><th scope="col">Adres IP</th><th scope="col">Szczegóły</th></tr>
+    </thead>
+    <tbody>
+      {% for z in zdarzenia %}
+      <tr>
+        <td>{{ z.znacznik_czasu|czas }}</td>
+        <td>{{ z.rodzaj[0]|upper }}{{ z.rodzaj[1:] }}</td>
+        <td>{% if z.id_uzytkownika %}{{ z.id_uzytkownika }}<br><small>{{ nazwiska.get(z.id_uzytkownika, "") }}</small>{% else %}–{% endif %}</td>
+        <td>{{ z.adres_ip or "–" }}</td>
+        <td>{{ z.szczegoly }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% if nr > 1 or nastepna %}
+<nav aria-label="Strony dziennika">
+  <ul><li>{% if nr > 1 %}<a href="/app/dziennik?{{ zapytanie }}&amp;nr={{ nr - 1 }}">← Nowsze</a>{% endif %}</li></ul>
+  <ul><li>{% if nastepna %}<a href="/app/dziennik?{{ zapytanie }}&amp;nr={{ nr + 1 }}">Starsze →</a>{% endif %}</li></ul>
+</nav>
+{% endif %}
+{% endblock %}

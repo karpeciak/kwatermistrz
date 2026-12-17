@@ -118,6 +118,7 @@ from ..uprawnienia import (
     zatwierdza_wnioski,
 )
 from ..walidacja import parsuj_date, waliduj_wniosek
+from ..zdarzenia import adres_ip
 
 KATALOG = Path(__file__).parent
 
@@ -315,7 +316,7 @@ def _z_nowa_sesja(request: Request, konto: Konto, adres: str) -> RedirectRespons
 @router.post("/logowanie")
 def zaloguj(request: Request, login: str = Form(""), haslo: str = Form(""), s: Session = Depends(get_sesja)):
     try:
-        konto = zaloguj_haslem(s, login, haslo)
+        konto = zaloguj_haslem(s, login, haslo, adres_ip(request))
     except BladLogowania as e:
         s.commit()  # licznik nieudanych prób
         odpowiedz = strona(request, s, "logowanie.html", blad=str(e), login=login)
@@ -357,7 +358,7 @@ def zapisz_haslo(
     konto: Konto = Depends(biezace_konto),
 ):
     try:
-        konto = zmien_haslo(s, konto.login, obecne, nowe, powtorzone)
+        konto = zmien_haslo(s, konto.login, obecne, nowe, powtorzone, adres_ip(request))
     except (BladLogowania, BladZmianyHasla) as e:
         s.commit()  # licznik nieudanych prób
         odpowiedz = _strona_hasla(request, s, konto, blad=str(e))

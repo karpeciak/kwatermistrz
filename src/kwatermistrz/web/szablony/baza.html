@@ -28,6 +28,7 @@
         {% if zatwierdza %}<li><a href="/app/do-zatwierdzenia">Do zatwierdzenia{% if do_zatwierdzenia %} <span class="licznik">{{ do_zatwierdzenia }}</span>{% endif %}</a></li>{% endif %}
         {% if moze(uzytkownik, "rozliczenia.przekazane") %}<li><a href="/app/rozliczenia">Rozliczenia</a></li>{% endif %}
         {% if moze(uzytkownik, "role.nadawanie") %}<li><a href="/app/role">Role</a></li>{% endif %}
+        {% if moze(uzytkownik, "dziennik.podglad") %}<li><a href="/app/dziennik">Dziennik</a></li>{% endif %}
         {% endif %}
         <li>
           <details class="dropdown">

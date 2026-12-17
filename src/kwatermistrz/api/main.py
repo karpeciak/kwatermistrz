@@ -30,6 +30,7 @@ from ..messaging import Broker
 from ..models import Zolnierz
 from ..seed import zaladuj_dane_poczatkowe
 from ..uprawnienia import OdmowaDostepu, Operacja, wymagaj
+from ..web import dziennik as web_dziennik
 from ..web import jednostki as web_jednostki
 from ..web import limity as web_limity
 from ..web import przedsiewziecia as web_przedsiewziecia
@@ -132,6 +133,7 @@ app.include_router(web_jednostki.router)
 app.include_router(web_limity.router)
 app.include_router(web_przedsiewziecia.router)
 app.include_router(web_role.router)  # S22IT1S0P2-181
+app.include_router(web_dziennik.router)  # S22IT1S0P2-194
 app.include_router(web_rozliczenia.router)  # S22IT1S0P2-181
 app.mount("/statyczne", StaticFiles(directory=strony.KATALOG / "statyczne"), name="statyczne")
 
