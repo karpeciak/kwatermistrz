@@ -86,11 +86,12 @@ def test_wersja_robocza_nie_jest_zlozonym_wnioskiem(klient, broker):
     assert wersja.id_zatwierdzajacego is None
 
 
-def test_autozapis_dane_pojazdu_prywatnego(klient):
+def test_autozapis_pojazdu_prywatnego_bez_danych_pojazdu(klient):
+    """S22IT1S0P2-241: pola pojazdu z formularza (np. stara karta przeglądarki) nie trafiają do wersji roboczej."""
     dane = {"srodek_transportu": "samochód prywatny", "nr_rejestracyjny": " WE 12345 ", "pojemnosc_silnika": ""}
     klient.post(AUTOZAPIS, data=dane)
     [wersja] = wersje_robocze()
-    assert wersja.dane_wniosku["dane_transportu"] == {"nr_rejestracyjny": "WE 12345"}
+    assert wersja.dane_wniosku["dane_transportu"] == {}
     assert wersja.dane_wniosku["potrzeba_zakwaterowania"] is False
 
 
