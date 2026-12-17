@@ -48,11 +48,9 @@ def test_miejsce_docelowe_z_samych_spacji_s11():
     assert "miejsce_docelowe" in bledy(miejsce_docelowe="   ")
 
 
-def test_samochod_prywatny_wymaga_dodatkowych_danych_s12():
-    wynik = bledy(srodek_transportu="samochód prywatny")
-    assert set(wynik) == {"dane_transportu.nr_rejestracyjny", "dane_transportu.pojemnosc_silnika"}
-    uzupelnione = bledy(
-        srodek_transportu="samochód prywatny",
-        dane_transportu={"nr_rejestracyjny": "WA 12345", "pojemnosc_silnika": "1600"},
-    )
-    assert uzupelnione == {}
+def test_samochod_prywatny_bez_dodatkowych_danych_s241():
+    """S22IT1S0P2-241 zastępuje wymóg z S22IT1S0P2-12: zwrot 1,15 zł/km bez danych pojazdu."""
+    assert bledy(srodek_transportu="samochód prywatny") == {}
+    # dane pojazdu z wcześniejszych wniosków nie są błędem
+    stare = {"nr_rejestracyjny": "WA 12345", "pojemnosc_silnika": "1600"}
+    assert bledy(srodek_transportu="samochód prywatny", dane_transportu=stare) == {}

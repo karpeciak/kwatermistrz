@@ -147,19 +147,19 @@ def test_przedsiewziecie_uzupelnia_puste_pola_w_podsumowaniu(klient):
     assert "Podsumowanie wniosku" in strona and "Toruń" in strona and "Szkolenie z logistyki wojskowej" in strona
 
 
-def test_pojazd_prywatny_wymaga_danych_pojazdu_i_trafia_do_wniosku(klient):
+def test_pojazd_prywatny_bez_danych_pojazdu_s241(klient):
+    """S22IT1S0P2-241: pojazd prywatny bez numeru rejestracyjnego i pojemności silnika – zwrot 1,15 zł/km."""
     dane = {**WNIOSEK, "srodek_transportu": "samochód prywatny"}
     strona = klient.post("/app/wnioski/nowy/podsumowanie", data=dane).text
-    assert "Uzupełnij numer rejestracyjny" in strona
-
-    dane |= {"nr_rejestracyjny": "WX 12345", "pojemnosc_silnika": "1598"}
-    assert "Podsumowanie wniosku" in klient.post("/app/wnioski/nowy/podsumowanie", data=dane).text
+    assert "Podsumowanie wniosku" in strona and "Uzupełnij numer rejestracyjny" not in strona
+    formularz = klient.get("/app/wnioski/nowy").text
+    assert 'name="nr_rejestracyjny"' not in formularz and "1,15 zł za każdy przejechany km" in formularz
 
     r = klient.post("/app/wnioski/nowy", data=dane)
     assert r.status_code == 303
     with sesja() as s:
         d = s.scalar(select(Delegacja))
-        assert d.dane_wniosku["dane_transportu"] == {"nr_rejestracyjny": "WX 12345", "pojemnosc_silnika": "1598"}
+        assert d.dane_wniosku["dane_transportu"] == {}
 
 
 def test_potwierdzenie_zlozenia_wniosku(klient):
