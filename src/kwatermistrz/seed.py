@@ -161,6 +161,23 @@ ZOLNIERZE = [
         rola="ewidencja_osobowa",
         **_JW,
     ),
+    # S22IT1S0P2-181: konta testowe nowych ról
+    dict(
+        id_zolnierza="DEMO-KSIEGOWY",
+        stopien="chor.",
+        imie_nazwisko="Ewa Zielińska",
+        funkcja="Księgowa",
+        rola="ksiegowy",
+        **_JW,
+    ),
+    dict(
+        id_zolnierza="DEMO-ADMIN",
+        stopien="por.",
+        imie_nazwisko="Adam Krawczyk",
+        funkcja="Administrator systemu",
+        rola="administrator",
+        **_JW,
+    ),
 ]
 
 PRZEDSIEWZIECIA = [

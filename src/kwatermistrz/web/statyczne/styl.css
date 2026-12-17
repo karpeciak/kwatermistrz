@@ -21,6 +21,8 @@ html[lang]:root {
 }
 
 header.container nav { border-bottom: 1px solid var(--pico-muted-border-color); }
+/* S22IT1S0P2-181: menu niektórych ról jest dłuższe – zawija się zamiast wychodzić poza ekran */
+header.container nav, header.container nav ul { flex-wrap: wrap; }
 .logo strong { color: var(--kw-oliwka); letter-spacing: 0.02em; }
 footer.container { margin-top: 2rem; color: var(--pico-muted-color); }
 

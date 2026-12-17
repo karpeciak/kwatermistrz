@@ -11,7 +11,7 @@
 {% elif do_uzgodnienia %}<strong>Podróż do uzgodnienia</strong><p>Sprawa została przekazana do dodatkowego uzgodnienia. Decyzja i uzasadnienie są w historii wniosku.</p>
 {% elif rozstrzygniete %}<strong>Decyzja została zapisana.</strong><p>Wybrane przejazdy są zaznaczone poniżej.</p>
 {% elif przekazano %}<strong>Zapisujemy wybór</strong><p>Decyzja przekazana do agenta transportu. <a href="?kryterium={{ kryterium }}">Sprawdź zapis</a>.</p>
-{% elif not warianty %}<strong>Brak danych ofert dla tej trasy</strong><p>{% if moze_wybrac %}Dodaj sprawdzone oferty w obu kierunkach lub przekaż podróż do uzgodnienia.{% else %}Osoba akceptująca musi uzupełnić oferty dla tej trasy.{% endif %}</p>
+{% elif not warianty %}<strong>Brak danych ofert dla tej trasy</strong><p>{% if moze_wybrac %}Wyszukaj połączenia w rozkładzie PKP PLK, dodaj sprawdzone oferty w obu kierunkach lub przekaż podróż do uzgodnienia.{% elif d.status == 'zatwierdzony' %}Wyszukaj połączenie w rozkładzie PKP PLK poniżej albo poczekaj, aż osoba akceptująca uzupełni oferty.{% else %}Osoba akceptująca musi uzupełnić oferty dla tej trasy.{% endif %}</p>
 {% elif brak_kierunkow %}<strong>Uzupełnij przejazd: {{ brak_kierunkow | join(', ') }}</strong><p>Do wyboru potrzebne są oba kierunki.</p>
 {% elif brak_preferowanego %}<strong>Brak potwierdzonej oferty wnioskowanego transportu</strong><p>{% if preferowany_transport in ['pojazd służbowy', 'transport wojskowy'] %}Dostępność pojazdu musi potwierdzić jednostka.{% else %}Uzupełnij oferty wybranego środka.{% endif %} Inny środek wymaga zgody i uzasadnienia.</p>
 {% elif brak_spojnej_preferowanej_pary %}<strong>Sprawdź godziny przejazdów</strong><p>Wnioskowanym transportem nie ma zgodnej czasowo pary przejazdów. Dodaj wcześniejszy dojazd lub późniejszy powrót.</p>
@@ -20,17 +20,37 @@
 {% endif %}
 </section>
 
+{# S22IT1S0P2-239 (2a): usługa mapowa niedostępna – ponów wyznaczenie albo wpisz liczbę km #}
+{% set bez_odleglosci = warianty | selectattr('odleglosc_km', 'none') | list %}
+{% if bez_odleglosci and uzytkownik.id_zolnierza in [d.id_zolnierza, d.id_zatwierdzajacego] %}
+<section class="panel-dodatkowy odleglosc-trasy" id="odleglosc">
+  <strong>Odległość trasy do uzupełnienia</strong>
+  <p>Nie udało się wyznaczyć odległości {{ trasa[0] }} → {{ trasa[1] }} dla {{ bez_odleglosci | length }} {{ 'wariantu' if bez_odleglosci | length == 1 else 'wariantów' }} (usługa mapowa była niedostępna lub nie zna miejscowości). Odległość jest potrzebna do wyliczenia kosztu przejazdu.</p>
+  <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/podroz/odleglosc" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" name="akcja" value="ponow" class="secondary">Ponów wyznaczenie</button>
+  </form>
+  <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/podroz/odleglosc">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="akcja" value="recznie">
+    <label>Odległość trasy w km <small>(jedna wartość dla wszystkich wariantów)</small>
+      <input type="number" name="km" min="1" max="5000" step="1" required inputmode="numeric"></label>
+    <button type="submit">Zapisz odległość</button>
+  </form>
+</section>
+{% endif %}
+
 {% macro karta(w, pole) %}
 <article class="wariant{% if w.spozniony %} wariant-niedostepny{% endif %}">
   <label class="wariant-wybor" for="przejazd-{{ w.id_przejazdu }}">
     <input id="przejazd-{{ w.id_przejazdu }}" type="radio" name="{{ pole }}" value="{{ w.id_przejazdu }}"
-      data-koszt="{{ w.koszt }}" data-przyjazd="{{ w.przyjazd.isoformat() }}"
+      data-koszt="{{ w.koszt if w.koszt is not none else '' }}" data-przyjazd="{{ w.przyjazd.isoformat() }}"
       data-odjazd="{{ w.data_przejazdu.isoformat() }}T{{ w.godzina_odjazdu.isoformat() }}"
       data-zgodny="{{ 'true' if w.zgodny_z_preferencja else 'false' }}" data-rekomendowany="{{ 'true' if w.rekomendowany else 'false' }}"
       {% if w.status == 'wybrana' or dane_wyboru.get(pole) == w.id_przejazdu | string %}checked{% endif %}
       {% if not moze_wybrac or rozstrzygniete or w.spozniony %}disabled{% endif %}>
-    <span class="wariant-opis"><span class="wariant-naglowek"><strong>{{ w.przewoznik }}</strong><strong>{{ w.koszt | kwota }}</strong></span>
-      <span>{{ w.godzina_odjazdu.strftime('%H:%M') }} → {{ w.przyjazd.strftime('%H:%M') }} · {{ w.czas_min }} min · {{ srodki_transportu.get(w.srodek_transportu, w.srodek_transportu) }}</span>
+    <span class="wariant-opis"><span class="wariant-naglowek"><strong>{{ w.przewoznik }}</strong><strong>{% if w.koszt is not none %}{{ w.koszt | kwota }}{% else %}koszt do uzupełnienia{% endif %}</strong></span>
+      <span>{{ w.godzina_odjazdu.strftime('%H:%M') }} → {{ w.przyjazd.strftime('%H:%M') }} · {{ w.czas_min }} min · {{ srodki_transportu.get(w.srodek_transportu, w.srodek_transportu) }} · {% if w.odleglosc_km %}≈ {{ w.odleglosc_km }} km{% else %}odległość do uzupełnienia{% endif %}</span>
       <small>{{ w.data_przejazdu.strftime('%d.%m.%Y') }} → {{ w.przyjazd.strftime('%d.%m.%Y') }}</small>
       {% if w.status == 'wybrana' %}<small class="etykieta">Wybrany przejazd</small>
       {% elif w.rekomendowany %}<small class="etykieta">Rekomendowany: {{ kryteria[kryterium] }}</small>
@@ -42,6 +62,8 @@
     <dl class="metryki"><dt>Przesiadki</dt><dd>{{ w.liczba_przesiadek }}</dd><dt>Punktualność</dt><dd>{{ '%.0f'|format(w.punktualnosc * 100) }}%</dd><dt>Bezpieczeństwo</dt><dd>{{ w.bezpieczenstwo }}/5</dd></dl>
     {% if w.rekomendowany %}<p>{{ w.podstawa_rekomendacji }}</p>{% endif %}
     <p>{{ w.uzasadnienie }}</p>{% if w.zrodlo %}<small>{{ w.zrodlo }}</small>{% endif %}
+    {% if w.odleglosc_km %}<p><small>Odległość {{ w.odleglosc_km }} km – {{ w.zrodlo_odleglosci }}.</small></p>{% endif %}
+    <p><small>Koszt: {{ w.opis_kosztu }}.</small></p>
   </details>
 </article>
 {% endmacro %}
@@ -78,12 +100,21 @@
     </div>
   </div>{% endif %}
 </form>
+{# S22IT1S0P2-229: wyszukiwanie w rozkładzie PKP PLK – delegowany i osoba akceptująca #}
+{% if d.status == 'zatwierdzony' and not rozstrzygniete %}
+<section class="panel-dodatkowy rozklad-plk">
+  <strong>Połączenia kolejowe z rozkładu PKP PLK</strong>
+  <p>Wyszukaj pociąg w aktualnym rozkładzie i dodaj go do porównania z ceną biletu.</p>
+  <p><a role="button" class="secondary" href="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej?kierunek=Tam&szukaj=1">Szukaj dojazdu</a>
+    <a role="button" class="secondary outline" href="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej?kierunek=Powrót&szukaj=1">Szukaj powrotu</a></p>
+</section>
+{% endif %}
 {% include '_oferta_podrozy.html' %}
 <details class="panel-dodatkowy"><summary>Zasady porównania i dane ofert</summary>
   <p>Najpierw sprawdzamy transport i terminy, potem wybrane kryterium, koszt, bezpieczeństwo, przesiadki, punktualność i czas.</p>
   {% if istotna_roznica_czasu %}<p>Warianty różnią się czasem o ponad godzinę. Rozważ kryterium czasu lub punktualności.</p>{% endif %}
   <p>{% if not termin_rozpoczecia %}Termin rozpoczęcia zadania nie jest ustalony — sprawdź godzinę dojazdu. {% endif %}{{ uwaga }}</p>
-  <p>Dane przewoźników nie są pobierane automatycznie. Oferty z ewidencji są przykładowe. Dostępność i warunki potwierdza przewoźnik lub jednostka.</p>
+  <p>Oferty z ewidencji są przykładowe. Połączenia kolejowe można pobrać z rozkładu PKP PLK (bez cen – cenę podaje dodający). Dostępność i warunki potwierdza przewoźnik lub jednostka.</p>
 </details>
 <script src="/statyczne/podroz.js" defer></script>
 {% endblock %}

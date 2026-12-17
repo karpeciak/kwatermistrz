@@ -12,6 +12,9 @@ Zrobione:
   `POST /delegacje/{id}/rozliczenie/akceptacja` – akceptacja albo zastrzeżenia → `Typ.AKCEPTACJA_ROZLICZENIA`.
 - S22IT1S0P2-20: `POST /delegacje/{id}/rozliczenie/dokumenty` przyjmuje dokumenty, odrzuca duplikaty oraz loguje
   odrzucenie.
+- S22IT1S0P2-242: czas podróży do należności z godzin wybranych przejazdów – brakujący `faktyczny_wyjazd`/`powrot`
+  w `POST /delegacje/{id}/rozliczenie` uzupełnia odjazd przejazdu Tam i przyjazd przejazdu Powrót; `GET` pokazuje
+  propozycję i źródło czasu podróży.
 """
 
 from dataclasses import dataclass
@@ -35,12 +38,26 @@ from ..models import (
     Rozliczenie,
     Status,
     StatusRozliczenia,
+    Zolnierz,
 )
+from ..podroze import czas_podrozy_z_przejazdow, zrodlo_czasu_podrozy
 from ..przynaleznosc import jednostka_delegacji
-from .zaleznosci import get_broker, get_sesja, pobierz_delegacje
+from ..uprawnienia import OdmowaDostepu, Operacja, jest_delegowanym, moze_w_jednostce
+from .zaleznosci import (
+    chron_formularze,
+    dostep_delegowanego,
+    get_broker,
+    get_sesja,
+    pobierz_delegacje,
+    uzytkownik_sesji,
+)
 from .zatwierdzenia import koszt_delegacji
 
-router = APIRouter(tags=["Rozliczenie"])
+# S22IT1S0P2-182: każdy endpoint wymaga sesji, a zapis także tokenu formularza
+router = APIRouter(tags=["Rozliczenie"], dependencies=[Depends(uzytkownik_sesji), Depends(chron_formularze)])
+
+# Statusy, od których rozliczenie ogląda także księgowy
+PRZEKAZANE = (StatusRozliczenia.PRZEKAZANE, StatusRozliczenia.PRZEKAZANE_Z_ZASTRZEZENIAMI)
 
 KOMUNIKAT_PRZYJETY = "Dokument kosztowy został przyjęty i przypisany do bieżącego rozliczenia."
 KOMUNIKAT_DUPLIKAT = (
@@ -171,8 +188,9 @@ def dodaj_dokument_kosztowy(
     dane: DokumentKosztowyIn,
     odpowiedz: Response,
     s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
-    delegacja = pobierz_delegacje(s, id_delegacji)
+    delegacja = dostep_delegowanego(s, id_delegacji, uzytkownik)
     wynik = przyjmij_dokument(s, delegacja, dane)
     if not wynik.przyjeto:
         odpowiedz.status_code = 409
@@ -191,6 +209,22 @@ KOMUNIKAT_ZATWIERDZONE = "Rozliczenie zostało już zatwierdzone – nie można 
 
 def rozliczenie_delegacji(s: Session, d: Delegacja) -> Rozliczenie | None:
     return s.scalar(select(Rozliczenie).where(Rozliczenie.id_delegacji == d.id_delegacji))
+
+
+def rozliczenie_do_odczytu(s: Session, id_delegacji: str, u: Zolnierz) -> tuple[Delegacja, Rozliczenie | None]:
+    """Delegowany widzi własne rozliczenie, księgowy – przekazane do finansów w swojej jednostce (S22IT1S0P2-182)."""
+    d = pobierz_delegacje(s, id_delegacji)
+    r = rozliczenie_delegacji(s, d)
+    if jest_delegowanym(u, d):
+        return d, r
+    jednostka = jednostka_delegacji(s, d)
+    if (
+        r is not None
+        and r.status in PRZEKAZANE
+        and moze_w_jednostce(u, Operacja.ROZLICZENIA_PRZEKAZANE, jednostka.id_jednostki if jednostka else None)
+    ):
+        return d, r
+    raise OdmowaDostepu(404, f"Nie znaleziono delegacji {id_delegacji}")
 
 
 def mozna_edytowac(rozliczenie: Rozliczenie | None) -> bool:
@@ -273,22 +307,23 @@ async def zatwierdz_wyliczenie(s: Session, broker: Broker, d: Delegacja) -> str 
 
 
 class PodrozIn(BaseModel):
-    faktyczny_wyjazd: datetime
-    faktyczny_powrot: datetime
+    # S22IT1S0P2-242: pominięty czas = odjazd wybranego przejazdu Tam / przyjazd wybranego przejazdu Powrót
+    faktyczny_wyjazd: datetime | None = None
+    faktyczny_powrot: datetime | None = None
     zapewnione_posilki: dict[Literal["śniadanie", "obiad", "kolacja"], int] = Field(default_factory=dict)
     bezplatne_zakwaterowanie: bool = False
 
     @model_validator(mode="after")
     def sprawdz(self) -> "PodrozIn":
-        if self.faktyczny_powrot <= self.faktyczny_wyjazd:
+        if self.faktyczny_wyjazd and self.faktyczny_powrot and self.faktyczny_powrot <= self.faktyczny_wyjazd:
             raise ValueError("powrót musi nastąpić po wyjeździe")
         if any(liczba < 0 for liczba in self.zapewnione_posilki.values()):
             raise ValueError("liczba posiłków nie może być ujemna")
         return self
 
 
-def delegacja_do_rozliczenia(s: Session, id_delegacji: str) -> Delegacja:
-    d = pobierz_delegacje(s, id_delegacji)
+def delegacja_do_rozliczenia(s: Session, id_delegacji: str, u: Zolnierz) -> Delegacja:
+    d = dostep_delegowanego(s, id_delegacji, u)
     if d.status != Status.DO_ROZLICZENIA:
         raise HTTPException(409, "Delegacja nie kwalifikuje się do rozliczenia")
     return d
@@ -300,22 +335,30 @@ async def przekaz_dane_rozliczenia(
     dane: PodrozIn,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Faktyczny czas podróży i zapewnione świadczenia → wyliczenie należności przez Agenta Rozliczeń."""
-    d = delegacja_do_rozliczenia(s, id_delegacji)
+    d = delegacja_do_rozliczenia(s, id_delegacji, uzytkownik)
     if not mozna_edytowac(rozliczenie_delegacji(s, d)):
         raise HTTPException(409, KOMUNIKAT_ZATWIERDZONE)
     posilki = dict(dane.zapewnione_posilki)
-    zapisz_podroz(s, d, dane.faktyczny_wyjazd, dane.faktyczny_powrot, posilki, dane.bezplatne_zakwaterowanie)
+    czas = czas_podrozy_z_przejazdow(s, d)
+    wyjazd, powrot = dane.faktyczny_wyjazd or czas["wyjazd"], dane.faktyczny_powrot or czas["powrot"]
+    if wyjazd is None or powrot is None:
+        raise HTTPException(422, "Brak wybranego przejazdu – podaj faktyczny czas wyjazdu i powrotu.")
+    if powrot <= wyjazd:
+        raise HTTPException(422, "Powrót musi nastąpić po wyjeździe.")
+    zapisz_podroz(s, d, wyjazd, powrot, posilki, dane.bezplatne_zakwaterowanie)
     await zlec_wyliczenie(s, broker, d)
     return {"przyjeto": True}
 
 
 @router.get("/delegacje/{id_delegacji}/rozliczenie")
-def zestawienie_rozliczenia(id_delegacji: str, s: Session = Depends(get_sesja)):
+def zestawienie_rozliczenia(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Zestawienie składników rozliczenia z kwotą należności i oznaczeniem przekroczeń limitu."""
-    d = pobierz_delegacje(s, id_delegacji)
-    rozliczenie = rozliczenie_delegacji(s, d)
+    d, rozliczenie = rozliczenie_do_odczytu(s, id_delegacji, uzytkownik)
     if rozliczenie is None:
         raise HTTPException(404, "Ta delegacja nie ma jeszcze rozliczenia")
     dokumenty = s.scalars(
@@ -323,11 +366,14 @@ def zestawienie_rozliczenia(id_delegacji: str, s: Session = Depends(get_sesja)):
         .where(DokumentKosztowy.id_rozliczenia == rozliczenie.id_rozliczenia)
         .order_by(DokumentKosztowy.id_dokumentu)
     ).all()
+    czas = czas_podrozy_z_przejazdow(s, d)
     return {
         "id_delegacji": d.id_delegacji,
         "status": rozliczenie.status,
         "faktyczny_wyjazd": rozliczenie.faktyczny_wyjazd,
         "faktyczny_powrot": rozliczenie.faktyczny_powrot,
+        "czas_podrozy_z_przejazdow": czas,
+        "zrodlo_czasu_podrozy": zrodlo_czasu_podrozy(czas, rozliczenie.faktyczny_wyjazd, rozliczenie.faktyczny_powrot),
         "zapewnione_posilki": rozliczenie.zapewnione_posilki or {},
         "bezplatne_zakwaterowanie": rozliczenie.bezplatne_zakwaterowanie,
         "dokumenty": [
@@ -352,9 +398,10 @@ async def zatwierdz_wyliczenie_api(
     id_delegacji: str,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Delegowany zatwierdza wyliczenie – rozliczenie trafia do weryfikacji (S22IT1S0P2-43)."""
-    d = delegacja_do_rozliczenia(s, id_delegacji)
+    d = delegacja_do_rozliczenia(s, id_delegacji, uzytkownik)
     komunikat = await zatwierdz_wyliczenie(s, broker, d)
     if komunikat:
         raise HTTPException(409, komunikat)
@@ -408,19 +455,21 @@ async def zlec_przekazanie(
     id_delegacji: str,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Delegowany zleca przekazanie zatwierdzonego wyliczenia – Agent Zgodności je weryfikuje."""
-    komunikat = await zlec_weryfikacje(s, broker, pobierz_delegacje(s, id_delegacji))
+    komunikat = await zlec_weryfikacje(s, broker, dostep_delegowanego(s, id_delegacji, uzytkownik))
     if komunikat:
         raise HTTPException(409, komunikat)
     return {"przyjeto": True}
 
 
 @router.get("/delegacje/{id_delegacji}/rozliczenie/weryfikacja")
-def wynik_weryfikacji(id_delegacji: str, s: Session = Depends(get_sesja)):
+def wynik_weryfikacji(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Stan weryfikacji i przekazania z korektami wprowadzonymi przez Agenta Zgodności."""
-    d = pobierz_delegacje(s, id_delegacji)
-    rozliczenie = rozliczenie_delegacji(s, d)
+    d, rozliczenie = rozliczenie_do_odczytu(s, id_delegacji, uzytkownik)
     if rozliczenie is None:
         raise HTTPException(404, "Ta delegacja nie ma jeszcze rozliczenia")
     return {
@@ -442,9 +491,12 @@ async def akceptuj_rozliczenie(
     dane: AkceptacjaIn,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Delegowany akceptuje zweryfikowane wyliczenie albo zgłasza zastrzeżenia – rozliczenie idzie do finansów."""
-    komunikat = await przekaz_rozliczenie(s, broker, pobierz_delegacje(s, id_delegacji), dane.zastrzezenia)
+    komunikat = await przekaz_rozliczenie(
+        s, broker, dostep_delegowanego(s, id_delegacji, uzytkownik), dane.zastrzezenia
+    )
     if komunikat:
         raise HTTPException(409, komunikat)
     return {"przyjeto": True}

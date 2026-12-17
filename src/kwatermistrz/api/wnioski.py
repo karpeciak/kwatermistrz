@@ -23,11 +23,13 @@ from ..db import teraz
 from ..messaging import Broker, Komunikat, Typ
 from ..models import Delegacja, LogDecyzji, LogOperacji, Przedsiewziecie, Status, Zolnierz
 from ..przynaleznosc import jednostka_na_dzien
+from ..uprawnienia import wymagaj_siebie
 from ..walidacja import parsuj_date
 from .schemas import DecyzjaAgentaOut, DelegacjaOut, OperacjaOut, WniosekIn
-from .zaleznosci import get_broker, get_sesja, pobierz_delegacje
+from .zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, uzytkownik_sesji
 
-router = APIRouter(tags=["Wnioski"])
+# S22IT1S0P2-182: każdy endpoint wymaga sesji, a zapis także tokenu formularza
+router = APIRouter(tags=["Wnioski"], dependencies=[Depends(uzytkownik_sesji), Depends(chron_formularze)])
 
 OGRANICZENIE_KLUCZA_IDEMPOTENCJI = "delegacja_klucz_idempotencji_key"
 
@@ -111,19 +113,25 @@ async def zloz_wniosek(
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
     idempotency_key: str | None = Header(None, max_length=64),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
+    wymagaj_siebie(uzytkownik, wniosek.id_zolnierza, "Wniosek składasz tylko we własnym imieniu")
     return await zarejestruj_wniosek(s, broker, wniosek, idempotency_key)
 
 
 @router.get("/delegacje/{id_delegacji}", response_model=DelegacjaOut)
-def pokaz_delegacje(id_delegacji: str, s: Session = Depends(get_sesja)):
-    return pobierz_delegacje(s, id_delegacji)
+def pokaz_delegacje(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
+    return dostep_do_podrozy(s, id_delegacji, uzytkownik)
 
 
 @router.get("/delegacje/{id_delegacji}/przebieg", response_model=list[OperacjaOut])
-def przebieg_delegacji(id_delegacji: str, s: Session = Depends(get_sesja)):
+def przebieg_delegacji(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Log operacji i decyzji agentów dla jednej delegacji – ślad audytowy procesu."""
-    pobierz_delegacje(s, id_delegacji)
+    dostep_do_podrozy(s, id_delegacji, uzytkownik)
     operacje = s.scalars(
         select(LogOperacji).where(LogOperacji.id_delegacji == id_delegacji).order_by(LogOperacji.id_operacji)
     ).all()
@@ -199,6 +207,11 @@ def usun_wersje_robocza(s: Session, id_zolnierza: str) -> bool:
     return bool(robocze)
 
 
+def wlasna_wersja_robocza(id_zolnierza: str, uzytkownik: Zolnierz = Depends(uzytkownik_sesji)) -> str:
+    wymagaj_siebie(uzytkownik, id_zolnierza, "Wersja robocza jest dostępna tylko dla wnioskodawcy")
+    return id_zolnierza
+
+
 class WersjaRoboczaIn(BaseModel):
     dane: dict = Field(default_factory=dict, examples=[{"cel_wyjazdu": "szkolenie", "miejsce_docelowe": "Toruń"}])
     etap_przygotowania: Literal["dane wnioskodawcy", "cel i termin", "preferencje", "podsumowanie"] | None = None
@@ -215,7 +228,7 @@ def wersja_robocza_out(d: Delegacja) -> dict:
 
 
 @router.get("/wnioskodawcy/{id_zolnierza}/wersja-robocza")
-def pokaz_wersje_robocza(id_zolnierza: str, s: Session = Depends(get_sesja)):
+def pokaz_wersje_robocza(id_zolnierza: str = Depends(wlasna_wersja_robocza), s: Session = Depends(get_sesja)):
     """Niezłożony wniosek z zachowanymi danymi – do wznowienia przygotowania (S22IT1S0P2-37)."""
     d = wersja_robocza(s, id_zolnierza)
     if d is None:
@@ -224,16 +237,16 @@ def pokaz_wersje_robocza(id_zolnierza: str, s: Session = Depends(get_sesja)):
 
 
 @router.put("/wnioskodawcy/{id_zolnierza}/wersja-robocza")
-def zapisz_wersje_robocza_api(id_zolnierza: str, dane: WersjaRoboczaIn, s: Session = Depends(get_sesja)):
+def zapisz_wersje_robocza_api(
+    dane: WersjaRoboczaIn, id_zolnierza: str = Depends(wlasna_wersja_robocza), s: Session = Depends(get_sesja)
+):
     """Zapis (autozapis) danych rozpoczętego wniosku jako wersji roboczej."""
-    if s.get(Zolnierz, id_zolnierza) is None:
-        raise HTTPException(404, f"Nie znaleziono żołnierza {id_zolnierza}")
     etap = dane.etap_przygotowania or etap_przygotowania(dane.dane)
     return wersja_robocza_out(zapisz_wersje_robocza(s, id_zolnierza, dane.dane, etap))
 
 
 @router.delete("/wnioskodawcy/{id_zolnierza}/wersja-robocza")
-def usun_wersje_robocza_api(id_zolnierza: str, s: Session = Depends(get_sesja)):
+def usun_wersje_robocza_api(id_zolnierza: str = Depends(wlasna_wersja_robocza), s: Session = Depends(get_sesja)):
     """Rezygnacja z niezłożonego wniosku – usuwa zachowane dane."""
     if not usun_wersje_robocza(s, id_zolnierza):
         raise HTTPException(404, "Brak niezłożonego wniosku")

@@ -16,12 +16,14 @@ Przebieg:
 """
 
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
+from ..koszty_przejazdu import przelicz_koszty
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -32,16 +34,20 @@ from ..models import (
     Status,
     StatusRezerwacji,
 )
+from ..odleglosci import OdlegloscNiedostepna, km_trasy, odleglosc_miejscowosci, uzupelnij_odleglosci
 from ..podroze import (
     BladPodrozy,
-    WariantPodrozyIn,
+    WariantRozkladuIn,
     WyborPodrozy,
+    granice_przejazdu,
     nazwa_miejscowosci,
     ocena,
+    powod_blokady_przejazdu,
     przejazdy,
     sprawdz_decyzje,
     sprawdz_dodanie_wariantu,
     termin,
+    wariant_z_komunikatu,
     zestawienie,
     zgodny_transport,
 )
@@ -49,12 +55,69 @@ from ..przynaleznosc import jednostka_delegacji
 from .base import Agent, BladProcesu, Kontekst, pobierz_delegacje
 from .opoznienia import zlecenie_wycofane
 
+TYP_ODLEGLOSCI = "Wyznaczenie odległości trasy"
+TYP_KOSZTU = "Wyliczenie kosztu przejazdu"
+
 
 def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
     d = s.scalar(select(Delegacja).where(Delegacja.id_delegacji == id_delegacji).with_for_update())
     if d is None:
         return pobierz_delegacje(s, id_delegacji)
     return d
+
+
+def odleglosc_trasy(s: Session, d: Delegacja | None) -> tuple[float | None, str | None]:
+    """S22IT1S0P2-239: odległość w linii prostej jednostka → miejsce delegacji; (None, powód), gdy niedostępna.
+
+    Wołane przed zablokowaniem delegacji – zapytanie do usługi mapowej nie trzyma blokady wiersza.
+    """
+    jednostka = jednostka_delegacji(s, d) if d is not None else None
+    if jednostka is None or not d.miejsce_docelowe:
+        return None, "Brak miejscowości jednostki lub miejsca delegacji"
+    try:
+        return odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe), None
+    except OdlegloscNiedostepna as e:
+        return None, str(e)
+
+
+def zapisz_odleglosc(s: Session, d: Delegacja, ktx: Kontekst, prosta_km: float | None, powod: str | None) -> None:
+    """Uzupełnia odległość przy wariantach i zapisuje decyzję; brak odległości = warianty „do uzupełnienia” (2a)."""
+    if prosta_km is None:
+        uzupelnij_odleglosci(s, d, None)  # ręcznie wpisane km obejmują też nowy wariant
+        if any(r.odleglosc_km is None for r in przejazdy(s, d)):
+            ktx.decyzja(
+                Decyzja(
+                    typ=TYP_ODLEGLOSCI,
+                    wybrany_wariant="do uzupełnienia",
+                    uzasadnienie=f"{powod} Ponów wyznaczenie albo wpisz liczbę km na ekranie porównania wariantów.",
+                )
+            )
+        return
+    if uzupelnij_odleglosci(s, d, prosta_km):
+        ktx.decyzja(
+            Decyzja(
+                typ=TYP_ODLEGLOSCI,
+                wybrany_wariant=f"{prosta_km:.0f} km w linii prostej",
+                uzasadnienie=f"Współrzędne z usługi mapowej (Photon/OSM); trasa drogowa ≈ "
+                f"{km_trasy(prosta_km, 'autobus')} km, kolejowa ≈ {km_trasy(prosta_km, 'kolej')} km "
+                "(szacunek, współczynniki w stawki.py)",
+            )
+        )
+
+
+def zapisz_koszty(s: Session, d: Delegacja, ktx: Kontekst) -> None:
+    """S22IT1S0P2-240: koszt wariantów z odległości i stawki za km; decyzja z wyliczeniem w logu."""
+    zmiany = przelicz_koszty(s, d)
+    if zmiany:
+        ktx.decyzja(
+            Decyzja(
+                typ=TYP_KOSZTU,
+                wybrany_wariant=f"Przeliczono warianty: {len(zmiany)}",
+                uzasadnienie="Koszt = odległość trasy × stawka za km (stawki.py, wartości przykładowe): "
+                + "; ".join(zmiany),
+                liczba_wariantow=len(zmiany),
+            )
+        )
 
 
 class AgentTransportu(Agent):
@@ -71,6 +134,7 @@ class AgentTransportu(Agent):
         }
 
     def przygotuj_warianty(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
+        prosta_km, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
         if d.status != Status.ZATWIERDZONY:
             raise BladProcesu("S22IT1S0P2-27: delegacja nie jest zatwierdzona")
@@ -122,14 +186,16 @@ class AgentTransportu(Agent):
                         srodek_transportu=p.srodek_transportu,
                         data_przejazdu=data,
                         id_polaczenia=p.id_polaczenia,
-                        koszt=p.koszt,
-                        koszt_indywidualny=p.koszt,
+                        koszt=None,  # S22IT1S0P2-240: z km i stawki – przelicz_koszty poniżej
+                        koszt_indywidualny=None,
                         status=StatusRezerwacji.PROPOZYCJA,
                         rekomendowany=False,
                         uzasadnienie=powod,
                     )
                 )
         s.flush()
+        zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
+        zapisz_koszty(s, d, ktx)
         porownanie = zestawienie(s, d)
         for w in porownanie["warianty"]:
             if w["rekomendowany"]:
@@ -226,40 +292,61 @@ class AgentTransportu(Agent):
         ktx.wyslij(Typ.WYNIK_TRANSPORTU)
 
     def dodaj_wariant(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
+        prosta_km, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
-        if not d.id_zatwierdzajacego or k.dane.get("id_osoby") != d.id_zatwierdzajacego:
-            raise BladProcesu("Ofertę może dodać osoba akceptująca podróż")
+        z_rozkladu = "zrodlo_rozkladu" in k.dane
+        # S22IT1S0P2-229: połączenie z rozkładu PKP PLK może dodać także delegowany
+        uprawnieni = {d.id_zatwierdzajacego} | ({d.id_zolnierza} if z_rozkladu else set())
+        if k.dane.get("id_osoby") not in uprawnieni - {None}:
+            raise BladProcesu(
+                "Połączenie z rozkładu może dodać delegowany lub osoba akceptująca podróż"
+                if z_rozkladu
+                else "Ofertę może dodać osoba akceptująca podróż"
+            )
         try:
-            w = WariantPodrozyIn.model_validate({p: v for p, v in k.dane.items() if p != "id_osoby"})
+            w = wariant_z_komunikatu(k.dane)
+            jednostka = jednostka_delegacji(s, d)
+            if jednostka is None:
+                raise BladProcesu("Brak jednostki wnioskodawcy")
+            skad, dokad = jednostka.miejscowosc, d.miejsce_docelowe
+            data = d.data_wyjazdu
+            if w.kierunek == "Powrót":
+                skad, dokad, data = dokad, skad, d.data_powrotu
+            numer_kursu = None
+            if isinstance(w, WariantRozkladuIn):
+                skad, dokad, data, numer_kursu = w.skad, w.dokad, w.data_przejazdu, w.numer_kursu
+            powod = f"Źródło: {w.zrodlo}\nDodał: {k.dane['id_osoby']}"
             istniejacy = s.scalar(select(Przejazd).where(Przejazd.id_polaczenia == w.id_polaczenia))
             if istniejacy:
                 p = s.get(Polaczenie, w.id_polaczenia)
                 if (
                     istniejacy.id_delegacji != d.id_delegacji
                     or istniejacy.kierunek != w.kierunek
+                    or istniejacy.data_przejazdu != data
+                    or istniejacy.numer_kursu != numer_kursu
                     or p.przewoznik != w.przewoznik
                     or p.srodek_transportu != w.srodek_transportu
                     or p.godzina_odjazdu != w.godzina_odjazdu
                     or p.czas_min != w.czas_min
-                    or p.koszt != w.koszt
+                    or (not isinstance(w, WariantRozkladuIn) and p.koszt != w.koszt)
                     or p.liczba_przesiadek != w.liczba_przesiadek
                     or p.punktualnosc != float(w.punktualnosc / 100)
                     or p.ocena_bezpieczenstwa != w.ocena_bezpieczenstwa
-                    or istniejacy.powod_zmiany != f"Źródło: {w.zrodlo}\nDodał: {k.dane['id_osoby']}"
+                    or istniejacy.powod_zmiany != powod
                 ):
                     raise BladPodrozy("Klucz oferty został już wykorzystany dla innych danych")
                 ktx.opis = "Oferta już zapisana — pominięto ponowienie"
                 return
             sprawdz_dodanie_wariantu(s, d)
+            if numer_kursu is not None:
+                odjazd = datetime.combine(data, w.godzina_odjazdu)
+                blokada = powod_blokady_przejazdu(
+                    granice_przejazdu(s, d), w.kierunek, odjazd, odjazd + timedelta(minutes=w.czas_min)
+                )
+                if blokada:
+                    raise BladPodrozy(blokada)
         except (ValidationError, BladPodrozy) as e:
             raise BladProcesu(str(e)) from e
-        jednostka = jednostka_delegacji(s, d)
-        if jednostka is None:
-            raise BladProcesu("Brak jednostki wnioskodawcy")
-        skad, dokad = jednostka.miejscowosc, d.miejsce_docelowe
-        data = d.data_wyjazdu
-        if w.kierunek == "Powrót":
-            skad, dokad, data = dokad, skad, d.data_powrotu
         przyjazd = datetime.combine(data, w.godzina_odjazdu) + timedelta(minutes=w.czas_min)
         s.add(
             Polaczenie(
@@ -271,7 +358,7 @@ class AgentTransportu(Agent):
                 godzina_odjazdu=w.godzina_odjazdu,
                 godzina_przyjazdu=przyjazd.time(),
                 czas_min=w.czas_min,
-                koszt=w.koszt,
+                koszt=w.koszt if w.koszt is not None else Decimal("0"),  # PKP PLK: uzupełnia przelicz_koszty
                 liczba_przesiadek=w.liczba_przesiadek,
                 punktualnosc=float(w.punktualnosc / 100),
                 ocena_bezpieczenstwa=w.ocena_bezpieczenstwa,
@@ -285,14 +372,19 @@ class AgentTransportu(Agent):
                 data_przejazdu=data,
                 id_polaczenia=w.id_polaczenia,
                 srodek_transportu=w.srodek_transportu,
+                numer_kursu=numer_kursu,
                 koszt=w.koszt,
-                koszt_indywidualny=w.koszt,
+                koszt_indywidualny=w.koszt,  # None dla PKP PLK – koszt z km i stawki (S22IT1S0P2-240)
                 status=StatusRezerwacji.PROPOZYCJA,
-                uzasadnienie="Oferta wprowadzona przez osobę akceptującą do porównania",
-                powod_zmiany=f"Źródło: {w.zrodlo}\nDodał: {k.dane['id_osoby']}",
+                uzasadnienie="Połączenie z rozkładu PKP PLK dodane do porównania; cenę podał dodający"
+                if numer_kursu
+                else "Oferta wprowadzona przez osobę akceptującą do porównania",
+                powod_zmiany=powod,
             )
         )
         s.flush()
+        zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
+        zapisz_koszty(s, d, ktx)
         rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
         for r in przejazdy(s, d):
             r.rekomendowany = r.id_przejazdu in rekomendowane

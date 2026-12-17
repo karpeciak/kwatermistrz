@@ -4,19 +4,18 @@
 <article class="waski">
   <header>
     <h2>Zaloguj się</h2>
-    <p>Tryb demonstracyjny – wybierz osobę z ewidencji, w której imieniu chcesz pracować.</p>
   </header>
+  {% if blad %}<p class="komunikat ostrzezenie" role="alert">{{ blad }}</p>{% endif %}
   <form method="post" action="/app/logowanie">
-    <label for="id_zolnierza">Żołnierz</label>
-    <select id="id_zolnierza" name="id_zolnierza" required>
-      {% for z in zolnierze %}
-      <option value="{{ z.id_zolnierza }}">{{ z.stopien }} {{ z.imie_nazwisko }} – {{ z.funkcja or "" }} ({{ z.id_zolnierza }})</option>
-      {% endfor %}
-    </select>
+    <label for="login">Identyfikator</label>
+    <input id="login" name="login" value="{{ login or '' }}" maxlength="50" required autocomplete="username"
+           autocapitalize="characters" spellcheck="false"{% if not blad %} autofocus{% endif %}>
+    <label for="haslo">Hasło</label>
+    <input id="haslo" name="haslo" type="password" maxlength="128" required autocomplete="current-password"{% if blad %} autofocus{% endif %}>
     <button type="submit">Zaloguj</button>
   </form>
   <footer>
-    <small>Wnioskodawca: np. por. Magdalena Szewczyk (ZOL-003). Przełożony zatwierdzający: ppłk Michał Stępień (ZOL-001).</small>
+    <small>Nie pamiętasz hasła? Poproś administratora o nowe hasło startowe.</small>
   </footer>
 </article>
 {% endblock %}

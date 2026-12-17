@@ -16,19 +16,25 @@
       </ul>
       {% if uzytkownik %}
       <ul>
+        {% if not wymuszona_zmiana %}
         <li><a href="/app/pulpit">Moje wnioski</a></li>
         <li><a href="/app/podroze">Podróże</a></li>
         <li><a href="/app/jednostki">Jednostki</a></li>
-        {% if uzytkownik.rola == "kwatermistrz" %}<li><a href="/app/jednostki/{{ uzytkownik.id_jednostki }}/limity">Limity</a></li>{% endif %}
+        {% if moze(uzytkownik, "limity.podglad") %}<li><a href="/app/jednostki/{{ uzytkownik.id_jednostki }}/limity">Limity</a></li>{% endif %}
         <li><a href="/app/przedsiewziecia">Przedsięwzięcia</a></li>
         <li><a href="/app/wnioski/nowy">Nowy wniosek</a></li>
         <li><a href="/app/zolnierze">Żołnierze</a></li>
         <li><a href="/app/zolnierze/{{ uzytkownik.id_zolnierza }}/przynaleznosc">Moja jednostka</a></li>
-        <li><a href="/app/do-zatwierdzenia">Do zatwierdzenia{% if do_zatwierdzenia %} <span class="licznik">{{ do_zatwierdzenia }}</span>{% endif %}</a></li>
+        {% if zatwierdza %}<li><a href="/app/do-zatwierdzenia">Do zatwierdzenia{% if do_zatwierdzenia %} <span class="licznik">{{ do_zatwierdzenia }}</span>{% endif %}</a></li>{% endif %}
+        {% if moze(uzytkownik, "rozliczenia.przekazane") %}<li><a href="/app/rozliczenia">Rozliczenia</a></li>{% endif %}
+        {% if moze(uzytkownik, "role.nadawanie") %}<li><a href="/app/role">Role</a></li>{% endif %}
+        {% if moze(uzytkownik, "dziennik.podglad") %}<li><a href="/app/dziennik">Dziennik</a></li>{% endif %}
+        {% endif %}
         <li>
           <details class="dropdown">
             <summary>{{ uzytkownik.stopien }} {{ uzytkownik.imie_nazwisko }}</summary>
             <ul dir="rtl">
+              <li><a href="/app/haslo">Zmień hasło</a></li>
               <li><form method="post" action="/app/wyloguj">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <button type="submit" class="outline">Wyloguj</button>
@@ -44,8 +50,8 @@
     {% block tresc %}{% endblock %}
   </main>
   <footer class="container">
-    <small>Projekt S22IT1S0P2 · tryb demonstracyjny: logowanie bez hasła, dane fikcyjne ·
-      <a href="/docs">API</a></small>
+    <small>Projekt S22IT1S0P2 · dane fikcyjne{% if uzytkownik and moze(uzytkownik, "api.dokumentacja") %} ·
+      <a href="/docs">API</a>{% endif %}</small>
   </footer>
 </body>
 </html>

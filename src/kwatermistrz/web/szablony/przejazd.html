@@ -43,6 +43,7 @@
 {% elif not warianty %}
 <article>
   <p>System przygotowuje warianty przejazdu. Wróć tu za chwilę – pojawią się porównane trasy z rekomendacją.</p>
+  {% if d.status == 'zatwierdzony' %}<p><a href="/app/wnioski/{{ d.id_delegacji }}/podroz/kolej?kierunek=Tam&szukaj=1">Wyszukaj połączenie w rozkładzie PKP PLK</a></p>{% endif %}
 </article>
 {% else %}
 <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/przejazd">
@@ -81,7 +82,8 @@
             <td class="bez-lamania">{% if pol %}{{ pol.czas_min // 60 }} h {{ pol.czas_min % 60 }} min{% else %}–{% endif %}</td>
             <td>{% if pol %}{{ pol.liczba_przesiadek }}{% else %}–{% endif %}</td>
             <td>{% if pol %}{{ (pol.punktualnosc * 100) | round | int }}%{% else %}–{% endif %}</td>
-            <td class="bez-lamania">{% if p.koszt is not none %}{{ p.koszt | kwota }}{% else %}–{% endif %}</td>
+            {# S22IT1S0P2-240: koszt na osobę; bez odległości trasy – do uzupełnienia #}
+            <td class="bez-lamania">{% if p.koszt_indywidualny is not none %}{{ p.koszt_indywidualny | kwota }}{% elif p.koszt is not none %}{{ p.koszt | kwota }}{% else %}do uzupełnienia{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

@@ -6,6 +6,7 @@ from datetime import date, time
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj as zaloguj_haslem
 from sqlalchemy import select
 
 from kwatermistrz.agents.koordynator import brakujace_elementy_organizacji
@@ -78,8 +79,13 @@ def test_warianty_obu_kierunkow_i_audyt(broker):
         assert len([r for r in rows if r.rekomendowany]) == 2
         assert all(r.status == StatusRezerwacji.PROPOZYCJA for r in rows)
         logs = list(s.scalars(select(LogDecyzji)))
-        assert len(logs) == 2
-        assert all(wpis.rodzaj_decyzji == "Regułowa" and wpis.wymaga_zatwierdzenia for wpis in logs)
+        rekomendacje = [wpis for wpis in logs if wpis.typ_decyzji == "Rekomendacja wariantu podróży"]
+        assert len(rekomendacje) == 2
+        assert all(wpis.rodzaj_decyzji == "Regułowa" and wpis.wymaga_zatwierdzenia for wpis in rekomendacje)
+        # S22IT1S0P2-239: odległość trasy przy każdym wariancie, decyzja bez wymogu zatwierdzenia
+        (odleglosc,) = [wpis for wpis in logs if wpis.typ_decyzji == "Wyznaczenie odległości trasy"]
+        assert odleglosc.wybrany_wariant == "185 km w linii prostej" and not odleglosc.wymaga_zatwierdzenia
+        assert all(r.odleglosc_km in (231, 240) for r in rows)
     assert Typ.WYNIK_TRANSPORTU not in broker.typy()
 
 
@@ -220,7 +226,7 @@ def klient(broker):
 
 
 def zaloguj(klient, osoba="ZOL-001"):
-    assert klient.post("/app/logowanie", data={"id_zolnierza": osoba}).status_code == 303
+    zaloguj_haslem(klient, osoba)
 
 
 def csrf(klient):

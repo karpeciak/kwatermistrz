@@ -5,6 +5,7 @@ from datetime import date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import func, select
 
 from kwatermistrz.agents import AGENCI
@@ -148,7 +149,8 @@ def test_operacja_i_decyzja_w_logu(broker):
 @pytest.fixture
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app) as c:
+    with TestClient(app, follow_redirects=False) as c:
+        zaloguj_z_csrf(c, "ZOL-003")
         yield c
     app.dependency_overrides.clear()
 

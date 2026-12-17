@@ -19,6 +19,7 @@ class Decyzja:
     liczba_wariantow: int = 1
     pewnosc: float = 1.0
     decyzja_finansowa: bool = False  # np. koszt ponad limit – zawsze do weryfikacji
+    wersja_modelu: str | None = None  # S22IT1S0P2-198: wersja modelu AI; None = wersja reguł agenta
 
     @property
     def wymaga_zatwierdzenia(self) -> bool:
@@ -41,7 +42,7 @@ def zapisz_decyzje(s: Session, operacja: LogOperacji, d: Decyzja, wersja_modelu:
         wybrany_wariant=d.wybrany_wariant,
         uzasadnienie=d.uzasadnienie,
         pewnosc=d.pewnosc,
-        wersja_modelu=wersja_modelu,
+        wersja_modelu=(d.wersja_modelu or wersja_modelu)[:40],
         wymaga_zatwierdzenia=d.wymaga_zatwierdzenia,
     )
     s.add(wpis)

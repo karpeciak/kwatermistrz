@@ -112,7 +112,7 @@
         {% if o.komunikat %}<small>{{ o.komunikat }}</small>{% endif %}
         {% for dec in decyzje.get(o.id_operacji, []) %}
         <div class="decyzja-agenta">Decyzja: <strong>{{ dec.typ_decyzji }} – {{ dec.wybrany_wariant }}</strong>
-          <small>({{ dec.rodzaj_decyzji | lower }}{% if dec.rodzaj_decyzji == "Probabilistyczna" %}, pewność {{ "%.0f" | format(dec.pewnosc * 100) }}%{% endif %})</small></div>
+          <small>({% if dec.rodzaj_decyzji == "Probabilistyczna" %}model AI {{ dec.wersja_modelu }}, pewność {{ "%.0f" | format(dec.pewnosc * 100) }}%{% if dec.wymaga_zatwierdzenia %}, wymaga zatwierdzenia{% endif %}{% else %}według reguł{% endif %})</small></div>
         {% endfor %}
       </li>
       {% endfor %}

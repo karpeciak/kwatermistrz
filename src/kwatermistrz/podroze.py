@@ -5,7 +5,7 @@ standardowo porównujemy koszt, bezpieczeństwo, przesiadki, punktualność i cz
 Brak godziny zakończenia zajęć w modelu wymaga ręcznej kontroli czasu powrotu.
 """
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
 from unicodedata import normalize
@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .koszty_przejazdu import opis_kosztu
 from .models import (
     Delegacja,
     LogDecyzji,
@@ -26,6 +27,7 @@ from .models import (
     StatusRezerwacji,
 )
 from .przynaleznosc import jednostka_delegacji
+from .stawki import POJAZDY_JEDNOSTKI
 
 Kryterium = Literal["standardowe", "koszt", "czas", "bezpieczenstwo", "punktualnosc"]
 KRYTERIA = {
@@ -91,6 +93,122 @@ class WariantPodrozyIn(BaseModel):
     @property
     def id_polaczenia(self) -> str:
         return "M-" + self.klucz.hex[:18]
+
+
+class WariantRozkladuIn(WariantPodrozyIn):
+    """Połączenie z rozkładu PKP PLK (S22IT1S0P2-229) – dane kursu z rozkładu.
+
+    S22IT1S0P2-240: bez ceny – koszt wylicza Agent Transportu z odległości trasy i stawki za km.
+    """
+
+    koszt: None = None
+    zrodlo_rozkladu: Literal["PKP PLK"]
+    numer_kursu: str = Field(min_length=1, max_length=40)
+    data_przejazdu: date
+    skad: str = Field(min_length=2, max_length=100)
+    dokad: str = Field(min_length=2, max_length=100)
+
+    @model_validator(mode="after")
+    def tylko_kolej(self):
+        if self.srodek_transportu != "kolej" or self.liczba_przesiadek != 0:
+            raise ValueError("Połączenie z rozkładu PKP PLK to bezpośredni przejazd koleją")
+        return self
+
+
+def wariant_z_komunikatu(dane: dict) -> WariantPodrozyIn:
+    pola = {k: v for k, v in dane.items() if k != "id_osoby"}
+    return (WariantRozkladuIn if "zrodlo_rozkladu" in pola else WariantPodrozyIn).model_validate(pola)
+
+
+def granice_przejazdu(s: Session, d: Delegacja) -> dict:
+    """Najpóźniejszy przyjazd (Tam) i najwcześniejszy odjazd (Powrót) połączenia z rozkładu (przegląd PO, -229).
+
+    Data przejazdu może wykraczać poza termin delegacji (np. dojazd dzień wcześniej). Tam: przyjazd nie później
+    niż rozpoczęcie przedsięwzięcia. Powrót: odjazd nie wcześniej niż dzień zakończenia przedsięwzięcia (model nie ma
+    godziny zakończenia). Bez przedsięwzięcia w miejscu delegacji granicami są dzień wyjazdu i dzień powrotu.
+    """
+    p = s.get(Przedsiewziecie, d.id_przedsiewziecia) if d.id_przedsiewziecia else None
+    if not (p and nazwa_miejscowosci(p.miejscowosc) == nazwa_miejscowosci(d.miejsce_docelowe or "")):
+        p = None
+    rozpoczecie = termin(s, d)
+    if rozpoczecie is not None:
+        tam, opis_tam = rozpoczecie, f"po rozpoczęciu przedsięwzięcia ({rozpoczecie:%d.%m.%Y %H:%M})"
+    elif p is not None:
+        tam = datetime.combine(p.data_rozpoczecia + timedelta(days=1), time())
+        opis_tam = f"po dniu rozpoczęcia przedsięwzięcia ({p.data_rozpoczecia:%d.%m.%Y})"
+    else:
+        tam = datetime.combine(d.data_wyjazdu + timedelta(days=1), time())
+        opis_tam = f"po dniu wyjazdu delegacji ({d.data_wyjazdu:%d.%m.%Y})"
+    koniec = p.data_zakonczenia if p is not None else d.data_powrotu
+    opis_powrotu = (
+        f"przed dniem zakończenia przedsięwzięcia ({koniec:%d.%m.%Y})"
+        if p is not None
+        else f"przed dniem powrotu delegacji ({koniec:%d.%m.%Y})"
+    )
+    return {
+        "Tam": (tam, opis_tam),
+        "Powrót": (datetime.combine(koniec, time()), opis_powrotu),
+    }
+
+
+def powod_blokady_przejazdu(granice: dict, kierunek: str, odjazd: datetime, przyjazd: datetime) -> str | None:
+    """Dlaczego połączenia nie można dodać – None, gdy spełnia regułę dla kierunku."""
+    granica, opis = granice[kierunek]
+    if kierunek == "Tam" and przyjazd > granica:
+        return f"Przyjazd {przyjazd:%d.%m.%Y %H:%M} – {opis}."
+    if kierunek == "Powrót" and odjazd < granica:
+        return f"Odjazd {odjazd:%d.%m.%Y %H:%M} – {opis}."
+    return None
+
+
+def poza_terminem_delegacji(d: Delegacja, data_przejazdu: date) -> bool:
+    """Przejazd poza datami delegacji – rozliczenie i tak liczy czas z godzin przejazdów (S22IT1S0P2-242)."""
+    return not (d.data_wyjazdu <= data_przejazdu <= d.data_powrotu)
+
+
+def czas_podrozy_z_przejazdow(s: Session, d: Delegacja) -> dict:
+    """S22IT1S0P2-242: czas podróży do należności – od odjazdu wybranego przejazdu Tam do przyjazdu wybranego Powrót.
+
+    Decyzja PO: liczymy z godzin przejazdów, także poza terminem delegacji, bez ponownej akceptacji. Brak wybranego
+    przejazdu w kierunku (indywidualne uzgodnienie, pojazd prywatny, odwołanie bez zastępczego) = `None` w tym kierunku.
+    """
+    wynik = {"wyjazd": None, "powrot": None, "przejazd_tam": None, "przejazd_powrot": None}
+    for r, pol in s.execute(
+        select(Przejazd, Polaczenie)
+        .join(Polaczenie, Polaczenie.id_polaczenia == Przejazd.id_polaczenia)
+        .where(Przejazd.id_delegacji == d.id_delegacji, Przejazd.status == StatusRezerwacji.WYBRANA)
+    ).all():
+        # Z dokładnością do minuty – jak formularz rozliczenia (datetime-local); dane sprzed #55 mogą mieć sekundy
+        odjazd = datetime.combine(r.data_przejazdu, pol.godzina_odjazdu).replace(second=0, microsecond=0)
+        przyjazd = odjazd + timedelta(minutes=pol.czas_min)
+        kurs = " ".join(filter(None, (pol.przewoznik, r.numer_kursu)))
+        if r.kierunek == "Tam" and (wynik["wyjazd"] is None or odjazd < wynik["wyjazd"]):
+            wynik["wyjazd"] = odjazd
+            wynik["przejazd_tam"] = f"{kurs}, {pol.skad} → {pol.dokad}, odjazd {odjazd:%d.%m.%Y %H:%M}"
+        if r.kierunek == "Powrót" and (wynik["powrot"] is None or przyjazd > wynik["powrot"]):
+            wynik["powrot"] = przyjazd
+            wynik["przejazd_powrot"] = f"{kurs}, {pol.skad} → {pol.dokad}, przyjazd {przyjazd:%d.%m.%Y %H:%M}"
+    return wynik
+
+
+def _do_minuty(moment: datetime) -> datetime:
+    return moment.replace(second=0, microsecond=0)
+
+
+def zrodlo_czasu_podrozy(czas: dict, wyjazd: datetime | None, powrot: datetime | None) -> str:
+    """Skąd pochodzi zapisany czas podróży – do logu decyzji i weryfikacji (Agent Zgodności)."""
+    czesci = []
+    for nazwa, zapisany, z_przejazdu, opis in (
+        ("wyjazd", wyjazd, czas["wyjazd"], czas["przejazd_tam"]),
+        ("powrót", powrot, czas["powrot"], czas["przejazd_powrot"]),
+    ):
+        if zapisany is not None and z_przejazdu is not None and _do_minuty(zapisany) == _do_minuty(z_przejazdu):
+            czesci.append(f"{nazwa} z wybranego przejazdu ({opis})")
+        elif z_przejazdu is not None:
+            czesci.append(f"{nazwa} podał delegowany (przejazd: {z_przejazdu:%d.%m.%Y %H:%M})")
+        else:
+            czesci.append(f"{nazwa} podał delegowany (brak wybranego przejazdu)")
+    return "; ".join(czesci)
 
 
 def trasa_delegacji(s: Session, d: Delegacja) -> tuple[str, str]:
@@ -179,6 +297,23 @@ def ocena(p: Polaczenie, data, deadline: datetime | None, kryterium: str = "stan
     return (spozniony, *priorytet, *wspolne, p.id_polaczenia)
 
 
+def ocena_wariantu(w: dict, kryterium: str = "standardowe") -> tuple:
+    """S22IT1S0P2-240: jak `ocena`, ale z kosztem wariantu (km × stawka albo cena oferty) zamiast ceny z ewidencji.
+
+    Koszt do uzupełnienia (brak odległości) przegrywa z każdym wyliczonym kosztem (1a).
+    """
+    koszt = w["koszt"] if w["koszt"] is not None else Decimal("Infinity")
+    wspolne = (koszt, -w["bezpieczenstwo"], w["liczba_przesiadek"], -w["punktualnosc"], w["czas_min"])
+    priorytet = {
+        "standardowe": (),
+        "koszt": (),
+        "czas": (w["czas_min"],),
+        "bezpieczenstwo": (-w["bezpieczenstwo"],),
+        "punktualnosc": (-w["punktualnosc"],),
+    }[kryterium]
+    return (w["spozniony"], *priorytet, *wspolne, w["id_polaczenia"])
+
+
 def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dict:
     deadline = termin(s, d)
     warianty = []
@@ -201,7 +336,10 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
                 "godzina_odjazdu": p.godzina_odjazdu,
                 "przyjazd": przyjazd(p, r.data_przejazdu),
                 "czas_min": p.czas_min,
-                "koszt": r.koszt,
+                # S22IT1S0P2-240: koszt na osobę (pojazdy jednostki – część kosztu pojazdu), opis wyliczenia
+                "koszt": r.koszt_indywidualny if r.koszt_indywidualny is not None else r.koszt,
+                "koszt_pojazdu": r.koszt if r.srodek_transportu in POJAZDY_JEDNOSTKI else None,
+                "opis_kosztu": opis_kosztu(s, r, p),
                 "liczba_przesiadek": p.liczba_przesiadek,
                 "punktualnosc": p.punktualnosc,
                 "bezpieczenstwo": p.ocena_bezpieczenstwa,
@@ -213,6 +351,8 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
                 if p.id_polaczenia.startswith("M-")
                 else "Ewidencja połączeń; dane przykładowe, bez potwierdzenia dostępności przewoźnika lub jednostki.",
                 "spozniony": spozniony,
+                "odleglosc_km": r.odleglosc_km,  # S22IT1S0P2-239
+                "zrodlo_odleglosci": r.zrodlo_odleglosci,
                 "rekomendowany": False,
                 "zgodny_z_preferencja": zgodny_transport(d, r.srodek_transportu),
             }
@@ -229,15 +369,7 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
     zgodne_pary = [para for para in pary if all(w["zgodny_z_preferencja"] for w in para)]
 
     def klucz_pary(para):
-        return tuple(
-            ocena(
-                s.get(Polaczenie, w["id_polaczenia"]),
-                w["data_przejazdu"],
-                deadline if w["kierunek"] == "Tam" else None,
-                kryterium,
-            )
-            for w in para
-        )
+        return tuple(ocena_wariantu(w, kryterium) for w in para)
 
     for najlepszy in min(zgodne_pary, key=klucz_pary) if zgodne_pary else ():
         najlepszy["rekomendowany"] = True

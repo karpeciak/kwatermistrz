@@ -20,6 +20,26 @@ POTRACENIE_ZA_POSILEK = {
 }
 
 
+# S22IT1S0P2-239: odległość trasy = odległość w linii prostej (współrzędne z Photon) × współczynnik krętości trasy.
+# Wartości przyjęte w historyjce – szacunek, nie trasa drogowa ani kolejowa.
+WSPOLCZYNNIK_DROGOWY = Decimal("1.3")
+WSPOLCZYNNIK_KOLEJOWY = Decimal("1.25")
+
+# S22IT1S0P2-240: koszt przejazdu = odległość trasy (S22IT1S0P2-239) × stawka za km. Wartości przykładowe
+# z historyjki – do potwierdzenia przez PO. Pojazdy jednostki: stawka za pojazd, dzielona przez liczbę przewożonych.
+STAWKA_KOLEJ_ZA_KM = {
+    "regionalna": Decimal("0.30"),  # R, Polregio, Koleje Mazowieckie, SKM
+    "dalekobieżna": Decimal("0.40"),  # TLK, IC
+    "ekspresowa": Decimal("0.60"),  # EIP, EIC, EC, EN
+}
+STAWKA_ZA_KM = {
+    "autobus": Decimal("0.25"),  # za osobę
+    "transport wojskowy": Decimal("3.00"),  # za pojazd
+    "pojazd służbowy": Decimal("1.20"),  # za pojazd
+    "samochód prywatny": Decimal("1.15"),  # kilometrówka – zwrot delegowanemu
+}
+POJAZDY_JEDNOSTKI = frozenset({"transport wojskowy", "pojazd służbowy"})
+
 # Szacunkowy koszt przejazdu tam i z powrotem – do oceny budżetu przed zatwierdzeniem (S22IT1S0P2-35).
 # Wartość przykładowa; dokładny koszt wybiera Agent Transportu (S22IT1S0P2-27).
 SZACUNEK_PRZEJAZDU = Decimal("200.00")

@@ -72,8 +72,17 @@ docker compose up --build
 ```
 
 - aplikacja: http://localhost:8000/app
-- API i dokumentacja: http://localhost:8000/docs
+- API i dokumentacja: http://localhost:8000/docs (po zalogowaniu jako `DEMO-ADMIN`)
 - panel RabbitMQ: http://localhost:15672 (guest / guest)
+
+Do logowania potrzebujesz kont. Załóż je raz na swojej bazie – hasła startowe zobaczysz tylko w terminalu:
+
+```bash
+docker compose exec api kwatermistrz-konta startowe       # konta dla wszystkich żołnierzy
+docker compose exec api kwatermistrz-konta reset ZOL-003  # nowe hasło, gdy zapomnisz
+```
+
+Loginem jest identyfikator żołnierza, np. `ZOL-003`. W testach użyj `zaloguj_z_csrf` z `tests/pomoc_sesji.py`.
 
 Praca nad jednym agentem – usługi w Dockerze, agent uruchomiony z Twojego środowiska (zmiany w kodzie bez
 przebudowy obrazu):
@@ -188,6 +197,7 @@ czy delegacja może przejść dalej. Lista komunikatów: `messaging.py` (`Typ`).
 | Zmiana | Plik |
 |---|---|
 | Logika agenta | `src/kwatermistrz/agents/<agent>.py` |
+| Uprawnienia ról, dostęp do ekranu | `src/kwatermistrz/uprawnienia.py` – opis w [docs/uprawnienia.md](docs/uprawnienia.md) |
 | Stawki, limity należności | `src/kwatermistrz/stawki.py` |
 | Nowa tabela lub kolumna | `src/kwatermistrz/models.py` + migracja (niżej) |
 | Nowy typ komunikatu | `src/kwatermistrz/messaging.py` (`Typ`) |

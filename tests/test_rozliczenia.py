@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import func, select
 
 from kwatermistrz.api import rozliczenia as api_rozliczenia
@@ -13,7 +14,7 @@ from kwatermistrz.models import Delegacja, DokumentKosztowy, LogOperacji, Rozlic
 @pytest.fixture
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app) as c:
+    with TestClient(app, follow_redirects=False) as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -35,10 +36,18 @@ def dokument(**zmiany) -> dict:
     return {**dane, **zmiany}
 
 
+def dodaj(klient, id_delegacji: str, dane: dict):
+    """Dokument dodaje właściciel delegacji."""
+    with sesja() as s:
+        wlasciciel = s.get(Delegacja, id_delegacji).id_zolnierza
+    zaloguj_z_csrf(klient, wlasciciel)
+    return klient.post(f"/delegacje/{id_delegacji}/rozliczenie/dokumenty", json=dane)
+
+
 def test_nowy_dokument_zostaje_przypisany_do_biezacego_rozliczenia(klient):
     delegacja_do_rozliczenia("DEL-R-1")
 
-    odpowiedz = klient.post("/delegacje/DEL-R-1/rozliczenie/dokumenty", json=dokument())
+    odpowiedz = dodaj(klient, "DEL-R-1", dokument())
 
     assert odpowiedz.status_code == 201
     assert odpowiedz.json()["przyjeto"] is True
@@ -62,9 +71,9 @@ def test_nowy_dokument_zostaje_przypisany_do_biezacego_rozliczenia(klient):
 def test_ten_sam_dokument_jest_odrzucony_w_innym_rozliczeniu_i_odrzucenie_jest_logowane(klient):
     delegacja_do_rozliczenia("DEL-R-2")
     delegacja_do_rozliczenia("DEL-R-3", "ZOL-004")
-    assert klient.post("/delegacje/DEL-R-2/rozliczenie/dokumenty", json=dokument()).status_code == 201
+    assert dodaj(klient, "DEL-R-2", dokument()).status_code == 201
 
-    odpowiedz = klient.post("/delegacje/DEL-R-3/rozliczenie/dokumenty", json=dokument())
+    odpowiedz = dodaj(klient, "DEL-R-3", dokument())
 
     assert odpowiedz.status_code == 409
     assert odpowiedz.json()["przyjeto"] is False
@@ -89,9 +98,9 @@ def test_roznice_w_wielkosci_liter_spacjach_i_formacie_kwoty_nie_omijaja_blokady
     delegacja_do_rozliczenia("DEL-R-5", "ZOL-004")
     pierwszy = dokument(rodzaj="Bilet", numer=" IC   12345 ", kwota="123.4")
     wariant = dokument(rodzaj="Bilet", numer="ic 12345", kwota="123.40")
-    assert klient.post("/delegacje/DEL-R-4/rozliczenie/dokumenty", json=pierwszy).status_code == 201
+    assert dodaj(klient, "DEL-R-4", pierwszy).status_code == 201
 
-    odpowiedz = klient.post("/delegacje/DEL-R-5/rozliczenie/dokumenty", json=wariant)
+    odpowiedz = dodaj(klient, "DEL-R-5", wariant)
 
     assert odpowiedz.status_code == 409
     assert "numerze, dacie i kwocie" in odpowiedz.json()["komunikat"]
@@ -103,11 +112,12 @@ def test_roznice_w_wielkosci_liter_spacjach_i_formacie_kwoty_nie_omijaja_blokady
 def test_rozny_rodzaj_nie_pozwala_ponownie_dodac_tego_samego_dokumentu(klient):
     delegacja_do_rozliczenia("DEL-R-RODZAJ-1")
     delegacja_do_rozliczenia("DEL-R-RODZAJ-2", "ZOL-004")
-    assert klient.post("/delegacje/DEL-R-RODZAJ-1/rozliczenie/dokumenty", json=dokument()).status_code == 201
+    assert dodaj(klient, "DEL-R-RODZAJ-1", dokument()).status_code == 201
 
-    odpowiedz = klient.post(
-        "/delegacje/DEL-R-RODZAJ-2/rozliczenie/dokumenty",
-        json=dokument(rodzaj="Faktura"),
+    odpowiedz = dodaj(
+        klient,
+        "DEL-R-RODZAJ-2",
+        dokument(rodzaj="Faktura"),
     )
 
     assert odpowiedz.status_code == 409
@@ -126,11 +136,12 @@ def test_rozny_rodzaj_nie_pozwala_ponownie_dodac_tego_samego_dokumentu(klient):
 def test_dokumenty_rozniace_sie_numerem_data_lub_kwota_sa_przyjmowane(klient, zmiana):
     delegacja_do_rozliczenia("DEL-R-ROZNE-1")
     delegacja_do_rozliczenia("DEL-R-ROZNE-2", "ZOL-004")
-    assert klient.post("/delegacje/DEL-R-ROZNE-1/rozliczenie/dokumenty", json=dokument()).status_code == 201
+    assert dodaj(klient, "DEL-R-ROZNE-1", dokument()).status_code == 201
 
-    odpowiedz = klient.post(
-        "/delegacje/DEL-R-ROZNE-2/rozliczenie/dokumenty",
-        json=dokument(rodzaj="Faktura", **zmiana),
+    odpowiedz = dodaj(
+        klient,
+        "DEL-R-ROZNE-2",
+        dokument(rodzaj="Faktura", **zmiana),
     )
 
     assert odpowiedz.status_code == 201
@@ -142,7 +153,7 @@ def test_dokument_mozna_dodac_tylko_do_delegacji_wymagajacej_rozliczenia(klient)
     with sesja() as s:
         s.add(Delegacja(id_delegacji="DEL-R-6", id_zolnierza="ZOL-003", dane_wniosku={}, status=Status.W_TRAKCIE))
 
-    odpowiedz = klient.post("/delegacje/DEL-R-6/rozliczenie/dokumenty", json=dokument())
+    odpowiedz = dodaj(klient, "DEL-R-6", dokument())
 
     assert odpowiedz.status_code == 409
     with sesja() as s:
@@ -152,7 +163,7 @@ def test_dokument_mozna_dodac_tylko_do_delegacji_wymagajacej_rozliczenia(klient)
 def test_konflikt_unikalnosci_w_bazie_jest_czytelnym_odrzuceniem(klient, monkeypatch):
     delegacja_do_rozliczenia("DEL-R-7")
     delegacja_do_rozliczenia("DEL-R-8", "ZOL-004")
-    assert klient.post("/delegacje/DEL-R-7/rozliczenie/dokumenty", json=dokument()).status_code == 201
+    assert dodaj(klient, "DEL-R-7", dokument()).status_code == 201
     oryginalne_wyszukiwanie = api_rozliczenia.znajdz_duplikat
     liczba_wyszukan = 0
 
@@ -163,9 +174,10 @@ def test_konflikt_unikalnosci_w_bazie_jest_czytelnym_odrzuceniem(klient, monkeyp
 
     monkeypatch.setattr(api_rozliczenia, "znajdz_duplikat", pomin_pierwsze_wyszukanie)
 
-    odpowiedz = klient.post(
-        "/delegacje/DEL-R-8/rozliczenie/dokumenty",
-        json=dokument(rodzaj="Faktura"),
+    odpowiedz = dodaj(
+        klient,
+        "DEL-R-8",
+        dokument(rodzaj="Faktura"),
     )
 
     assert odpowiedz.status_code == 409

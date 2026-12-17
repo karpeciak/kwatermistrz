@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from pomoc_sesji import zaloguj_z_csrf
+from pomoc_sesji import zaloguj, zaloguj_z_csrf
 
 from kwatermistrz.api.main import app
 from kwatermistrz.db import sesja
@@ -106,7 +106,7 @@ def test_formularz_rejestruje_zolnierza_i_pokazuje_go_na_liscie():
         assert lista.status_code == 200
         assert komunikat in lista.text
         assert f"<td>{DANE['id_zolnierza']}</td>" in lista.text
-        assert f"<td>{DANE['imie_nazwisko']}</td>" in lista.text
+        assert f">{DANE['imie_nazwisko']}</a></td>" in lista.text
 
     with sesja() as s:
         zolnierz = s.get(Zolnierz, DANE["id_zolnierza"])
@@ -377,11 +377,7 @@ def test_rejestracja_wymaga_logowania():
 
 def test_rejestracja_wymaga_csrf():
     with TestClient(app, follow_redirects=False) as klient:
-        logowanie = klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-003"},
-        )
-        assert logowanie.status_code == 303
+        zaloguj(klient)
 
         odpowiedz = klient.post("/zolnierze", json=DANE)
 

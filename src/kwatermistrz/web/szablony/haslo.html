@@ -1,0 +1,29 @@
+{% extends "baza.html" %}
+{% block tytul %}Zmiana hasła{% endblock %}
+{% block tresc %}
+<article class="waski">
+  <header>
+    <h2>Zmiana hasła</h2>
+    {% if wymuszona_zmiana %}<p>Logujesz się hasłem startowym. Ustaw własne hasło, aby korzystać z aplikacji.</p>{% endif %}
+  </header>
+  {% if zmieniono %}
+  <p class="komunikat" role="status">Hasło zostało zmienione. Pozostałe sesje tego konta zostały wylogowane.</p>
+  <a role="button" href="/app/pulpit">Przejdź do wniosków</a>
+  {% else %}
+  {% if blad %}<p class="komunikat ostrzezenie" role="alert">{{ blad }}</p>{% endif %}
+  <form method="post" action="/app/haslo">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="obecne">Dotychczasowe hasło</label>
+    <input id="obecne" name="obecne" type="password" maxlength="128" required autocomplete="current-password">
+    <label for="nowe">Nowe hasło</label>
+    <input id="nowe" name="nowe" type="password" minlength="{{ min_dlugosc }}" maxlength="128" required
+           autocomplete="new-password" aria-describedby="wymagania">
+    <small id="wymagania">Co najmniej {{ min_dlugosc }} znaków, inne niż dotychczasowe.</small>
+    <label for="powtorzone">Powtórz nowe hasło</label>
+    <input id="powtorzone" name="powtorzone" type="password" minlength="{{ min_dlugosc }}" maxlength="128" required
+           autocomplete="new-password">
+    <button type="submit">Zmień hasło</button>
+  </form>
+  {% endif %}
+</article>
+{% endblock %}

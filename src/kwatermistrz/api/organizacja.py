@@ -28,12 +28,20 @@ Zrobione:
   identyfikuje delegacje w trakcie realizacji → `Typ.ZMIANA_USLUGI` dla każdej; `GET /delegacje/{id}/zmiany-w-podrozy`
   – historia zmian z rozwiązaniami zastępczymi; `POST /delegacje/{id}/odpowiedz-na-zmiane` – akceptacja albo
   odrzucenie rozwiązania → `Typ.DECYZJA_ZMIANY_USLUGI`.
+- S22IT1S0P2-239: `POST /delegacje/{id}/odleglosc` – ponowne wyznaczenie odległości trasy (usługa mapowa) albo liczba
+  km wpisana ręcznie, gdy usługa była niedostępna (scenariusz 2a).
+- S22IT1S0P2-229: `GET /delegacje/{id}/polaczenia-kolejowe` – połączenia z rozkładu PKP PLK dla kierunku
+  (propozycja stacji i daty z delegacji), `POST /delegacje/{id}/polaczenia-kolejowe` – dodanie wybranego połączenia
+  z ceną biletu jako wariantu podróży → `Typ.PROPOZYCJA_TRANSPORTU` (źródło „rozkład PKP PLK”, bez zakupu biletu).
 """
 
 from datetime import date, time
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -55,7 +63,9 @@ from ..agents.zmiana_w_podrozy import (
     opis_uslugi,
     zmiany_uslug,
 )
+from ..audit import zapisz_operacje
 from ..db import teraz
+from ..koszty_przejazdu import przelicz_koszty
 from ..messaging import Broker, Komunikat, Typ
 from ..models import (
     ObiektZakwaterowania,
@@ -69,17 +79,41 @@ from ..models import (
     Zakwaterowanie,
     Zolnierz,
 )
+from ..odleglosci import (
+    OdlegloscNiedostepna,
+    odleglosc_miejscowosci,
+    przejazdy_delegacji,
+    ustaw_odleglosc_recznie,
+    uzupelnij_odleglosci,
+)
 from ..podroze import (
     BladPodrozy,
     Kryterium,
     WariantPodrozyIn,
+    WariantRozkladuIn,
     WyborPodrozy,
+    granice_przejazdu,
+    powod_blokady_przejazdu,
+    poza_terminem_delegacji,
     sprawdz_decyzje,
     sprawdz_dodanie_wariantu,
+    termin,
+    trasa_delegacji,
     zestawienie,
 )
+from ..przynaleznosc import jednostka_delegacji
+from ..rozklad_plk import ZRODLO, BladRozkladu, RozkladNiedostepny, szukaj_polaczen, znajdz_polaczenie
+from ..uprawnienia import OdmowaDostepu, jest_delegowanym
 from .integracje import uwierzytelnij_integracje, wymagaj_integracji
-from .zaleznosci import dostep_do_podrozy, get_broker, get_sesja, pobierz_delegacje, sprawdz_csrf, uzytkownik_sesji
+from .zaleznosci import (
+    dostep_delegowanego,
+    dostep_do_podrozy,
+    get_broker,
+    get_sesja,
+    pobierz_delegacje,
+    sprawdz_csrf,
+    uzytkownik_sesji,
+)
 
 router = APIRouter(tags=["Organizacja wyjazdu"])
 
@@ -98,8 +132,8 @@ async def przyjmij_wybor(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: WyborPodrozy, *, delegowany: bool = False
 ):
     d = dostep_do_podrozy(s, id_delegacji, u, zapis=not delegowany)
-    if delegowany and u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Ten ekran jest przeznaczony dla delegowanego")
+    if delegowany and not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Ten ekran jest przeznaczony dla delegowanego")
     try:
         sprawdz_decyzje(s, d, wybor)
     except BladPodrozy as e:
@@ -155,6 +189,244 @@ async def wybor_podrozy(
     """Sesja z /app/logowanie; X-CSRF-Token z formularza strony podróży."""
     sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
     return await przyjmij_wybor(s, broker, id_delegacji, uzytkownik, wybor)
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-229: rozkład PKP PLK
+# Rozkład nie podaje punktualności ani oceny przewoźnika – wartości domyślne do zmiany przez dodającego
+DOMYSLNA_PUNKTUALNOSC = Decimal("85")
+DOMYSLNA_OCENA_BEZPIECZENSTWA = 5
+
+
+class PolaczenieKolejoweIn(BaseModel):
+    """Wybrane połączenie z rozkładu: dane kursu serwer pobiera z rozkładu, od dodającego tylko cena i oceny."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    klucz: UUID
+    kierunek: Literal["Tam", "Powrót"]
+    skad: str = Field(min_length=2, max_length=80)
+    dokad: str = Field(min_length=2, max_length=80)
+    data: date
+    id_kursu: str = Field(pattern=r"^\d{1,10}-\d{1,10}$")
+    # S22IT1S0P2-240: bez ceny biletu – koszt wylicza Agent Transportu z odległości trasy i stawki za km
+    punktualnosc: Decimal = Field(DOMYSLNA_PUNKTUALNOSC, ge=0, le=100)
+    ocena_bezpieczenstwa: int = Field(DOMYSLNA_OCENA_BEZPIECZENSTWA, ge=1, le=5)
+
+
+def propozycja_wyszukiwania(s: Session, d, kierunek: str) -> dict:
+    """Krok 2: stacje z miejscowości jednostki i miejsca przedsięwzięcia, data z delegacji."""
+    skad, dokad = trasa_delegacji(s, d)
+    if kierunek == "Powrót":
+        skad, dokad = dokad, skad
+    return {
+        "kierunek": kierunek,
+        "skad": skad,
+        "dokad": dokad,
+        "data": d.data_wyjazdu if kierunek == "Tam" else d.data_powrotu,
+        "od_godziny": None,
+    }
+
+
+def delegacja_do_wyszukania(s: Session, id_delegacji: str, u: Zolnierz):
+    """Delegowany albo osoba akceptująca; zatwierdzona delegacja bez zapisanej decyzji o podróży."""
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    try:
+        sprawdz_dodanie_wariantu(s, d)
+    except BladPodrozy as e:
+        raise HTTPException(409, str(e)) from e
+    return d
+
+
+def oznacz_polaczenia(s: Session, d, kierunek: str, polaczenia: list[dict]) -> dict:
+    """Reguła z przeglądu PO: Tam – przyjazd nie po rozpoczęciu, Powrót – odjazd nie przed zakończeniem.
+
+    Połączenia niespełniające reguły są widoczne, ale nie można ich dodać (`powod_blokady`). Przejazd poza datami
+    delegacji jest dozwolony – `poza_terminem_delegacji` informuje, że czas podróży do należności liczymy z godzin
+    wybranych przejazdów (S22IT1S0P2-242), więc ta doba zostanie uwzględniona.
+    """
+    granice = granice_przejazdu(s, d)
+    for p in polaczenia:
+        p["powod_blokady"] = powod_blokady_przejazdu(granice, kierunek, p["odjazd"], p["przyjazd"])
+        p["zgodny_z_terminem"] = p["powod_blokady"] is None
+        p["poza_terminem_delegacji"] = poza_terminem_delegacji(d, p["odjazd"].date())
+    return granice
+
+
+def wyszukaj_polaczenia(s: Session, d, kryteria: dict) -> dict:
+    try:
+        polaczenia = szukaj_polaczen(kryteria["skad"], kryteria["dokad"], kryteria["data"], kryteria["od_godziny"])
+    except BladRozkladu as e:
+        raise HTTPException(422, str(e)) from e
+    except RozkladNiedostepny as e:
+        raise HTTPException(503, str(e)) from e
+    granica, opis = oznacz_polaczenia(s, d, kryteria["kierunek"], polaczenia)[kryteria["kierunek"]]
+    return {
+        "kryteria": kryteria,
+        "termin_rozpoczecia": termin(s, d),
+        "granica": {"moment": granica, "opis": opis},
+        "termin_delegacji": {"od": d.data_wyjazdu, "do": d.data_powrotu},
+        "zrodlo": ZRODLO,
+        "polaczenia": polaczenia,
+    }
+
+
+@router.get("/delegacje/{id_delegacji}/polaczenia-kolejowe")
+def polaczenia_kolejowe(
+    id_delegacji: str,
+    kierunek: Literal["Tam", "Powrót"] = "Tam",
+    skad: str | None = None,
+    dokad: str | None = None,
+    data: date | None = None,
+    od_godziny: time | None = None,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Połączenia bezpośrednie z rozkładu PKP PLK; brak parametru = propozycja z delegacji. Bez cen biletów."""
+    d = delegacja_do_wyszukania(s, id_delegacji, uzytkownik)
+    kryteria = propozycja_wyszukiwania(s, d, kierunek)
+    kryteria |= {k: v for k, v in {"skad": skad, "dokad": dokad, "data": data, "od_godziny": od_godziny}.items() if v}
+    return wyszukaj_polaczenia(s, d, kryteria)
+
+
+async def przyjmij_polaczenie_kolejowe(
+    s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: PolaczenieKolejoweIn
+) -> WariantRozkladuIn:
+    d = delegacja_do_wyszukania(s, id_delegacji, u)
+    try:
+        p = znajdz_polaczenie(wybor.skad, wybor.dokad, wybor.data, wybor.id_kursu)
+    except BladRozkladu as e:
+        raise HTTPException(422, str(e)) from e
+    except RozkladNiedostepny as e:
+        raise HTTPException(503, str(e)) from e
+    if p is None:
+        raise HTTPException(409, "Tego połączenia nie ma już w rozkładzie dla podanych kryteriów. Wyszukaj ponownie.")
+    oznacz_polaczenia(s, d, wybor.kierunek, [p])
+    if p["powod_blokady"]:
+        raise HTTPException(422, "Tego połączenia nie można dodać. " + p["powod_blokady"])
+    opis_kursu = " ".join(filter(None, (p["numer_pociagu"], p["nazwa"])))
+    uwaga_terminu = (
+        f" Przejazd poza terminem delegacji ({d.data_wyjazdu:%d.%m.%Y}–{d.data_powrotu:%d.%m.%Y}) – "
+        "rozliczenie liczy czas podróży z godzin wybranych przejazdów, więc ta doba zostanie uwzględniona."
+        if p["poza_terminem_delegacji"]
+        else ""
+    )
+    wariant = WariantRozkladuIn(
+        klucz=wybor.klucz,
+        kierunek=wybor.kierunek,
+        przewoznik=p["przewoznik"][:100],
+        srodek_transportu="kolej",
+        godzina_odjazdu=p["odjazd"].time(),
+        czas_min=p["czas_min"],
+        liczba_przesiadek=0,
+        punktualnosc=wybor.punktualnosc,
+        ocena_bezpieczenstwa=wybor.ocena_bezpieczenstwa,
+        zrodlo=(
+            f"Rozkład PKP PLK (Otwarte Dane Kolejowe): pociąg {opis_kursu}, "
+            f"{p['stacja_odjazdu']} {p['odjazd']:%d.%m.%Y %H:%M} → {p['stacja_przyjazdu']} "
+            f"{p['przyjazd']:%d.%m.%Y %H:%M}, bez przesiadek. Koszt wylicza system z odległości trasy i stawki "
+            f"za km; punktualność i ocenę bezpieczeństwa podał dodający. Bilet nie jest kupowany ani rezerwowany."
+            f"{uwaga_terminu}"
+        )[:1000],
+        zrodlo_rozkladu="PKP PLK",
+        numer_kursu=p["numer_pociagu"][:40],
+        data_przejazdu=p["odjazd"].date(),
+        skad=p["stacja_odjazdu"][:100],
+        dokad=p["stacja_przyjazdu"][:100],
+    )
+    await broker.publikuj(
+        Komunikat(
+            typ=Typ.PROPOZYCJA_TRANSPORTU,
+            id_delegacji=id_delegacji,
+            dane={**wariant.model_dump(mode="json"), "id_osoby": u.id_zolnierza},
+        )
+    )
+    return wariant
+
+
+@router.post("/delegacje/{id_delegacji}/polaczenia-kolejowe", status_code=202)
+async def dodaj_polaczenie_kolejowe(
+    id_delegacji: str,
+    wybor: PolaczenieKolejoweIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Dodaje połączenie z rozkładu PKP PLK jako wariant podróży. Cena biletu od dodającego; bez zakupu biletu."""
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    wariant = await przyjmij_polaczenie_kolejowe(s, broker, id_delegacji, uzytkownik, wybor)
+    return {"przyjeto": True, "id_polaczenia": wariant.id_polaczenia}
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-239: odległość trasy w km
+
+
+class OdlegloscIn(BaseModel):
+    """Brak `km` = ponów wyznaczenie z usługi mapowej; `km` = odległość wpisana ręcznie (scenariusz 2a)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    km: int | None = Field(None, ge=1, le=5000)
+
+
+def aktualizuj_odleglosc(s: Session, id_delegacji: str, u: Zolnierz, km: int | None) -> dict:
+    """Delegowany albo osoba akceptująca uzupełnia odległość wariantów – bez ponownego przygotowania wariantów."""
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if not przejazdy_delegacji(s, d):
+        raise HTTPException(409, "Delegacja nie ma jeszcze wariantów przejazdu.")
+    if km is None:
+        jednostka = jednostka_delegacji(s, d)
+        if jednostka is None or not d.miejsce_docelowe:
+            raise HTTPException(409, "Brak miejscowości jednostki lub miejsca delegacji.")
+        try:
+            prosta = odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe)
+        except OdlegloscNiedostepna as e:
+            raise HTTPException(503, f"{e} Spróbuj ponownie później albo wpisz liczbę km.") from e
+        zmienione = uzupelnij_odleglosci(s, d, prosta)
+        opis = f"Wyznaczono odległość: {prosta:.0f} km w linii prostej, zmieniono warianty: {zmienione}"
+    else:
+        zmienione = ustaw_odleglosc_recznie(s, d, km, u.id_zolnierza)
+        opis = f"Odległość {km} km wpisana ręcznie przez {u.id_zolnierza}, warianty: {zmienione}"
+    # S22IT1S0P2-240: nowa odległość = nowy koszt wariantów i ponowna rekomendacja
+    koszty = przelicz_koszty(s, d)
+    if koszty:
+        opis += "; koszt: " + "; ".join(koszty)
+        rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
+        for r in przejazdy_delegacji(s, d):
+            if r.status == StatusRezerwacji.PROPOZYCJA:
+                r.rekomendowany = r.id_przejazdu in rekomendowane
+    zapisz_operacje(
+        s,
+        id_korelacji=f"COR-{d.id_delegacji}",
+        id_delegacji=d.id_delegacji,
+        id_agenta="AG-04",
+        etap=d.status,
+        operacja="Uzupełnienie odległości trasy",
+        wynik="Sukces",
+        czas_trwania_ms=0,
+        nr_proby=1,
+        komunikat=opis,
+        id_komunikatu=None,
+    )
+    s.commit()
+    return {
+        "zmienione": zmienione,
+        "warianty": [(r.id_przejazdu, r.odleglosc_km) for r in przejazdy_delegacji(s, d)],
+        "koszty": [(r.id_przejazdu, r.koszt_indywidualny) for r in przejazdy_delegacji(s, d)],
+    }
+
+
+@router.post("/delegacje/{id_delegacji}/odleglosc")
+def uzupelnij_odleglosc(
+    id_delegacji: str,
+    dane: OdlegloscIn,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
+):
+    """Ponowne wyznaczenie odległości trasy albo liczba km wpisana ręcznie (S22IT1S0P2-239, scenariusz 2a)."""
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    return aktualizuj_odleglosc(s, id_delegacji, uzytkownik, dane.km)
 
 
 # ---------------------------------------------------------------- S22IT1S0P2-17: odwołanie przejazdu
@@ -249,8 +521,8 @@ async def przyjmij_wybor_alternatywy(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, wybor: WyborAlternatywyIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Przejazd alternatywny wybiera delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Przejazd alternatywny wybiera delegowany")
     propozycje = przejazdy_alternatywne(s, d)
     if not propozycje:
         raise HTTPException(409, "Brak przejazdów alternatywnych oczekujących na wybór")
@@ -283,9 +555,11 @@ async def wybor_przejazdu_alternatywnego(
 
 
 @router.get("/delegacje/{id_delegacji}/polecenie")
-def polecenie_wyjazdu(id_delegacji: str, s: Session = Depends(get_sesja)):
+def polecenie_wyjazdu(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Polecenie wyjazdu służbowego sporządzone przez Agenta Wniosków po zatwierdzeniu wniosku."""
-    pobierz_delegacje(s, id_delegacji)
+    dostep_do_podrozy(s, id_delegacji, uzytkownik)
     p = s.scalar(select(PolecenieWyjazdu).where(PolecenieWyjazdu.id_delegacji == id_delegacji))
     if p is None:
         raise HTTPException(404, "Polecenie wyjazdu nie zostało jeszcze sporządzone")
@@ -307,9 +581,11 @@ class WyborZakwaterowaniaIn(BaseModel):
 
 
 @router.get("/delegacje/{id_delegacji}/zakwaterowanie")
-def propozycje_zakwaterowania(id_delegacji: str, s: Session = Depends(get_sesja)):
+def propozycje_zakwaterowania(
+    id_delegacji: str, s: Session = Depends(get_sesja), uzytkownik: Zolnierz = Depends(uzytkownik_sesji)
+):
     """Propozycje Agenta Zakwaterowania: obiekty w limicie, a gdy ich brak – warianty wymagające odstępstwa."""
-    pobierz_delegacje(s, id_delegacji)
+    dostep_do_podrozy(s, id_delegacji, uzytkownik)
     noclegi = s.scalars(
         select(Zakwaterowanie)
         .where(Zakwaterowanie.id_delegacji == id_delegacji)
@@ -339,11 +615,14 @@ def propozycje_zakwaterowania(id_delegacji: str, s: Session = Depends(get_sesja)
 async def wybierz_zakwaterowanie(
     id_delegacji: str,
     wybor: WyborZakwaterowaniaIn,
+    request: Request,
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(uzytkownik_sesji),
 ):
     """Wybór obiektu przez delegowanego; wariant z odstępstwem (3a) wymaga uzasadnienia i trafia do przełożonego."""
-    d = pobierz_delegacje(s, id_delegacji)
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token"))
+    d = dostep_delegowanego(s, id_delegacji, uzytkownik, "Zakwaterowanie wybiera delegowany")
     if d.status != Status.ZATWIERDZONY:
         raise HTTPException(409, "Zakwaterowanie wybiera się po zatwierdzeniu wniosku")
     z = s.get(Zakwaterowanie, wybor.id_zakwaterowania)
@@ -377,8 +656,8 @@ class WyborObiektuIn(BaseModel):
 
 async def przyjmij_wybor_obiektu(s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, id_obiektu: str) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Obiekt zakwaterowania wybiera delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Obiekt zakwaterowania wybiera delegowany")
     if d.status != Status.ZATWIERDZONY:
         raise HTTPException(409, "Zakwaterowanie wybiera się po zatwierdzeniu wniosku")
     if all(o.id_obiektu != id_obiektu for o in katalog_obiektow(s, d)):
@@ -423,7 +702,7 @@ async def przyjmij_decyzje_odstepstwa(
 ) -> dict:
     d = pobierz_delegacje(s, id_delegacji)
     if u.id_zolnierza != przelozony(s, d):
-        raise HTTPException(403, "O odstępstwie od limitu decyduje przełożony delegowanego")
+        raise OdmowaDostepu(403, "O odstępstwie od limitu decyduje przełożony delegowanego")
     if wniosek_o_odstepstwo(s, d) is None:
         raise HTTPException(409, "Brak wniosku o odstępstwo oczekującego na decyzję")
     await broker.publikuj(
@@ -563,8 +842,8 @@ async def przyjmij_decyzje_planu(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: DecyzjaPlanuIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "O nowym planie decyduje delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "O nowym planie decyduje delegowany")
     if oczekujaca_zmiana(s, d) is None:
         raise HTTPException(409, "Brak nowego planu oczekującego na decyzję")
     await broker.publikuj(
@@ -625,8 +904,8 @@ async def przyjmij_decyzje_oczekiwania(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, decyzja: OczekiwanieIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "O oczekiwaniu na realizację zlecenia decyduje delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "O oczekiwaniu na realizację zlecenia decyduje delegowany")
     z = zlecenie_transportu(s, d)
     if z is None or z.status not in W_TOKU:
         raise HTTPException(409, "Brak opóźnionego zlecenia oczekującego na decyzję")
@@ -664,8 +943,8 @@ async def przyjmij_odrzucenie_zakwaterowania(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, przyczyna: str
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Propozycje zakwaterowania odrzuca delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Propozycje zakwaterowania odrzuca delegowany")
     if d.status != Status.ZATWIERDZONY or noclegi(s, d, *ZAJETE):
         raise HTTPException(409, "Zakwaterowanie zostało już wybrane")
     if not noclegi(s, d, StatusRezerwacji.PROPOZYCJA, StatusRezerwacji.WSTRZYMANA):
@@ -794,8 +1073,8 @@ async def przyjmij_odpowiedz_na_zmiane(
     s: Session, broker: Broker, id_delegacji: str, u: Zolnierz, odpowiedz: OdpowiedzNaZmianeIn
 ) -> dict:
     d = dostep_do_podrozy(s, id_delegacji, u)
-    if u.id_zolnierza != d.id_zolnierza:
-        raise HTTPException(403, "Na rozwiązanie zastępcze odpowiada delegowany")
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, "Na rozwiązanie zastępcze odpowiada delegowany")
     z = next((x for x in zmiany_uslug(s, d) if x.id_zmiany == odpowiedz.id_zmiany), None)
     if z is None:
         raise HTTPException(404, "Nie znaleziono zmiany w podróży tej delegacji")

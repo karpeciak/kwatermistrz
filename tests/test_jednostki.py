@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from pomoc_sesji import zaloguj_z_csrf
+from pomoc_sesji import zaloguj, zaloguj_z_csrf
 
 from kwatermistrz.api.main import app
 from kwatermistrz.db import sesja
@@ -302,10 +302,7 @@ def test_formularz_obsluguje_duplikaty_i_bledne_dane():
 
 def test_formularz_blokuje_brak_csrf():
     with TestClient(app, follow_redirects=False) as klient:
-        klient.post(
-            "/app/logowanie",
-            data={"id_zolnierza": "ZOL-001"},
-        )
+        zaloguj(klient, "ZOL-001")
 
         dane = {
             "id_jednostki": "JW-8884",
