@@ -74,8 +74,7 @@
         <input type="hidden" name="dokad" value="{{ kryteria.dokad }}">
         <input type="hidden" name="data" value="{{ kryteria.data.isoformat() }}">
         <input type="hidden" name="id_kursu" value="{{ p.id_kursu }}">
-        <label>Cena biletu jednej osoby w zł <small>(rozkład nie podaje cen)</small>
-          <input type="number" name="koszt" min="0" step="0.01" required inputmode="decimal" value="{{ dane_wyboru.get('koszt', '') if dane_wyboru.get('id_kursu') == p.id_kursu else '' }}"></label>
+        <p><small>Koszt wyliczy system z odległości trasy i stawki za km dla kategorii pociągu – rozkład nie podaje cen.</small></p>
         <div class="grid">
           <label>Punktualność w % <small>(szacunek)</small><input type="number" name="punktualnosc" min="0" max="100" step="0.01" required value="{{ dane_wyboru.get('punktualnosc') or domyslna_punktualnosc if dane_wyboru.get('id_kursu') == p.id_kursu else domyslna_punktualnosc }}"></label>
           <label>Ocena bezpieczeństwa (1–5)<input type="number" name="ocena_bezpieczenstwa" min="1" max="5" required value="{{ dane_wyboru.get('ocena_bezpieczenstwa') or domyslna_ocena if dane_wyboru.get('id_kursu') == p.id_kursu else domyslna_ocena }}"></label>
@@ -91,6 +90,6 @@
 
 <details class="panel-dodatkowy"><summary>Źródło danych</summary>
   <p>Połączenia pochodzą z rozkładu planowego PKP PLK (Otwarte Dane Kolejowe). Wyszukiwanie pokazuje pociągi bezpośrednie między wskazanymi stacjami.</p>
-  <p>System nie kupuje ani nie rezerwuje biletów. Cenę biletu podaje dodający; po dodaniu połączenie trafia do porównania wariantów z oznaczeniem źródła „rozkład PKP PLK”.</p>
+  <p>System nie kupuje ani nie rezerwuje biletów. Koszt przejazdu wylicza z odległości trasy i stawki za km; po dodaniu połączenie trafia do porównania wariantów z oznaczeniem źródła „rozkład PKP PLK”.</p>
 </details>
 {% endblock %}

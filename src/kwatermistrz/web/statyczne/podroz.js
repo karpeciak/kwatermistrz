@@ -25,7 +25,10 @@
       if (departure < arrival || (start && departure < start)) {
         message = "Powrót rusza za wcześnie. Wybierz późniejszy powrót lub wcześniejszy dojazd.";
       } else {
-        message = `Łączny koszt: ${money.format(Number(there.dataset.koszt) + Number(back.dataset.koszt))}`;
+        // S22IT1S0P2-240: bez odległości koszt jest do uzupełnienia (pusty data-koszt)
+        message = there.dataset.koszt && back.dataset.koszt
+          ? `Łączny koszt: ${money.format(Number(there.dataset.koszt) + Number(back.dataset.koszt))}`
+          : "Łączny koszt: do uzupełnienia (brak odległości trasy)";
         const exception = changed || [there, back].some(x => x.dataset.rekomendowany === "false");
         valid = (!changed || consent.checked) && (!exception || reason.value.trim().length > 0);
         if (changed && !consent.checked) message += " · Potwierdź zmianę transportu.";

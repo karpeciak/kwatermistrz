@@ -82,7 +82,8 @@
             <td class="bez-lamania">{% if pol %}{{ pol.czas_min // 60 }} h {{ pol.czas_min % 60 }} min{% else %}–{% endif %}</td>
             <td>{% if pol %}{{ pol.liczba_przesiadek }}{% else %}–{% endif %}</td>
             <td>{% if pol %}{{ (pol.punktualnosc * 100) | round | int }}%{% else %}–{% endif %}</td>
-            <td class="bez-lamania">{% if p.koszt is not none %}{{ p.koszt | kwota }}{% else %}–{% endif %}</td>
+            {# S22IT1S0P2-240: koszt na osobę; bez odległości trasy – do uzupełnienia #}
+            <td class="bez-lamania">{% if p.koszt_indywidualny is not none %}{{ p.koszt_indywidualny | kwota }}{% elif p.koszt is not none %}{{ p.koszt | kwota }}{% else %}do uzupełnienia{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

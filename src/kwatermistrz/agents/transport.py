@@ -16,12 +16,14 @@ Przebieg:
 """
 
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
+from ..koszty_przejazdu import przelicz_koszty
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -54,6 +56,7 @@ from .base import Agent, BladProcesu, Kontekst, pobierz_delegacje
 from .opoznienia import zlecenie_wycofane
 
 TYP_ODLEGLOSCI = "Wyznaczenie odległości trasy"
+TYP_KOSZTU = "Wyliczenie kosztu przejazdu"
 
 
 def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
@@ -98,6 +101,21 @@ def zapisz_odleglosc(s: Session, d: Delegacja, ktx: Kontekst, prosta_km: float |
                 uzasadnienie=f"Współrzędne z usługi mapowej (Photon/OSM); trasa drogowa ≈ "
                 f"{km_trasy(prosta_km, 'autobus')} km, kolejowa ≈ {km_trasy(prosta_km, 'kolej')} km "
                 "(szacunek, współczynniki w stawki.py)",
+            )
+        )
+
+
+def zapisz_koszty(s: Session, d: Delegacja, ktx: Kontekst) -> None:
+    """S22IT1S0P2-240: koszt wariantów z odległości i stawki za km; decyzja z wyliczeniem w logu."""
+    zmiany = przelicz_koszty(s, d)
+    if zmiany:
+        ktx.decyzja(
+            Decyzja(
+                typ=TYP_KOSZTU,
+                wybrany_wariant=f"Przeliczono warianty: {len(zmiany)}",
+                uzasadnienie="Koszt = odległość trasy × stawka za km (stawki.py, wartości przykładowe): "
+                + "; ".join(zmiany),
+                liczba_wariantow=len(zmiany),
             )
         )
 
@@ -168,8 +186,8 @@ class AgentTransportu(Agent):
                         srodek_transportu=p.srodek_transportu,
                         data_przejazdu=data,
                         id_polaczenia=p.id_polaczenia,
-                        koszt=p.koszt,
-                        koszt_indywidualny=p.koszt,
+                        koszt=None,  # S22IT1S0P2-240: z km i stawki – przelicz_koszty poniżej
+                        koszt_indywidualny=None,
                         status=StatusRezerwacji.PROPOZYCJA,
                         rekomendowany=False,
                         uzasadnienie=powod,
@@ -177,6 +195,7 @@ class AgentTransportu(Agent):
                 )
         s.flush()
         zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
+        zapisz_koszty(s, d, ktx)
         porownanie = zestawienie(s, d)
         for w in porownanie["warianty"]:
             if w["rekomendowany"]:
@@ -309,7 +328,7 @@ class AgentTransportu(Agent):
                     or p.srodek_transportu != w.srodek_transportu
                     or p.godzina_odjazdu != w.godzina_odjazdu
                     or p.czas_min != w.czas_min
-                    or p.koszt != w.koszt
+                    or (not isinstance(w, WariantRozkladuIn) and p.koszt != w.koszt)
                     or p.liczba_przesiadek != w.liczba_przesiadek
                     or p.punktualnosc != float(w.punktualnosc / 100)
                     or p.ocena_bezpieczenstwa != w.ocena_bezpieczenstwa
@@ -339,7 +358,7 @@ class AgentTransportu(Agent):
                 godzina_odjazdu=w.godzina_odjazdu,
                 godzina_przyjazdu=przyjazd.time(),
                 czas_min=w.czas_min,
-                koszt=w.koszt,
+                koszt=w.koszt if w.koszt is not None else Decimal("0"),  # PKP PLK: uzupełnia przelicz_koszty
                 liczba_przesiadek=w.liczba_przesiadek,
                 punktualnosc=float(w.punktualnosc / 100),
                 ocena_bezpieczenstwa=w.ocena_bezpieczenstwa,
@@ -355,7 +374,7 @@ class AgentTransportu(Agent):
                 srodek_transportu=w.srodek_transportu,
                 numer_kursu=numer_kursu,
                 koszt=w.koszt,
-                koszt_indywidualny=w.koszt,
+                koszt_indywidualny=w.koszt,  # None dla PKP PLK – koszt z km i stawki (S22IT1S0P2-240)
                 status=StatusRezerwacji.PROPOZYCJA,
                 uzasadnienie="Połączenie z rozkładu PKP PLK dodane do porównania; cenę podał dodający"
                 if numer_kursu
@@ -365,6 +384,7 @@ class AgentTransportu(Agent):
         )
         s.flush()
         zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
+        zapisz_koszty(s, d, ktx)
         rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
         for r in przejazdy(s, d):
             r.rekomendowany = r.id_przejazdu in rekomendowane
