@@ -44,6 +44,7 @@ class Operacja(StrEnum):
     PRZYNALEZNOSC_PODGLAD = "przynaleznosc.podglad"
     ROZLICZENIA_PRZEKAZANE = "rozliczenia.przekazane"
     ROLE_NADAWANIE = "role.nadawanie"
+    DOKUMENTACJA_API = "api.dokumentacja"
 
 
 class Zakres(StrEnum):
@@ -70,6 +71,7 @@ UPRAWNIENIA: dict[str, dict[Operacja, Zakres]] = {
     Rola.ADMINISTRATOR: {
         Operacja.ZOLNIERZE_WSZYSTKIE_JEDNOSTKI: Zakres.WSZYSTKO,
         Operacja.ROLE_NADAWANIE: Zakres.WSZYSTKO,
+        Operacja.DOKUMENTACJA_API: Zakres.WSZYSTKO,
     },
 }
 
@@ -119,6 +121,12 @@ def jest_delegowanym(u: Zolnierz, d: Delegacja) -> bool:
 def jest_zatwierdzajacym(u: Zolnierz, d: Delegacja) -> bool:
     """Osoba, do której trafił wniosek: przełożony albo zastępca po przekazaniu."""
     return d.id_zatwierdzajacego == u.id_zolnierza
+
+
+def wymagaj_siebie(u: Zolnierz, id_zolnierza: str, komunikat: str = "Możesz działać tylko we własnym imieniu") -> None:
+    """Identyfikator osoby podany w żądaniu API musi należeć do zalogowanego (S22IT1S0P2-182)."""
+    if u.id_zolnierza != id_zolnierza:
+        raise OdmowaDostepu(403, komunikat)
 
 
 def jest_przelozonym(u: Zolnierz, z: Zolnierz) -> bool:

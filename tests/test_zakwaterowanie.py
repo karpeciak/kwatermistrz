@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import select
 
 from kwatermistrz.agents import AGENCI
@@ -192,7 +193,8 @@ def test_po_zatwierdzeniu_propozycje_trafiaja_do_delegowanego(broker):
 @pytest.fixture
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app) as c:
+    with TestClient(app, follow_redirects=False) as c:
+        zaloguj_z_csrf(c, "ZOL-003")
         yield c
     app.dependency_overrides.clear()
 

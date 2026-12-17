@@ -207,7 +207,8 @@ def test_przekazanie_tylko_po_weryfikacji(broker):
 @pytest.fixture
 def klient(broker):
     app.dependency_overrides[get_broker] = lambda: broker
-    with TestClient(app) as c:
+    with TestClient(app, follow_redirects=False) as c:
+        zaloguj_z_csrf(c, "ZOL-003")
         yield c
     app.dependency_overrides.clear()
 

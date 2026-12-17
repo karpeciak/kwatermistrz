@@ -78,3 +78,13 @@ def dostep_do_podrozy(s: Session, id_delegacji: str, u: Zolnierz, zapis: bool = 
     if zapis and not jest_zatwierdzajacym(u, d):
         raise OdmowaDostepu(403, "Wariant podróży wybiera osoba akceptująca podróż")
     return d
+
+
+def dostep_delegowanego(
+    s: Session, id_delegacji: str, u: Zolnierz, komunikat: str = "Tę operację wykonuje delegowany"
+) -> Delegacja:
+    """Operacja zastrzeżona dla delegowanego: osoba zatwierdzająca dostaje 403, pozostali 404 (S22IT1S0P2-182)."""
+    d = dostep_do_podrozy(s, id_delegacji, u)
+    if not jest_delegowanym(u, d):
+        raise OdmowaDostepu(403, komunikat)
+    return d
