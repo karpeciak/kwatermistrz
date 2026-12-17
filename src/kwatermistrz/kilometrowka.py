@@ -4,7 +4,10 @@
   i bez danych pojazdu (numer rejestracyjny, pojemność) we wniosku.
 - Zwrot = przejechane km tam i z powrotem × stawka; doliczany do zwrotu przejazdu w rozliczeniu.
 - Podpowiedź km: odległość trasy z wariantów (S22IT1S0P2-239) – wybrany przejazd pojazdem prywatnym (oba kierunki)
-  albo odległość drogowa trasy × 2. Delegowany może podać faktycznie przejechane km (scenariusz 2a).
+  albo odległość drogowa trasy × 2. Bez wariantów z odległością (np. trasa spoza ewidencji połączeń) – odległość
+  miasto jednostki → miejsce delegacji z usługi mapowej, jak w 239 (linia prosta × 1,3) × 2.
+  Delegowany podaje km sam tylko wtedy, gdy usługa mapowa jest niedostępna albo nie zna miejscowości,
+  albo gdy przejechał inną liczbę km (scenariusz 2a).
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -13,6 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Delegacja, Przejazd, StatusRezerwacji
+from .odleglosci import OdlegloscNiedostepna, km_trasy, odleglosc_miejscowosci
+from .przynaleznosc import jednostka_delegacji
 from .stawki import STAWKA_ZA_KM
 
 POJAZD_PRYWATNY = "samochód prywatny"
@@ -46,7 +51,21 @@ def propozycja_km(s: Session, d: Delegacja) -> int | None:
         km = sum(r.odleglosc_km for r in prywatne)
         return km if kierunki == {"Tam", "Powrót"} else km * 2
     drogowe = [r.odleglosc_km for r in wszystkie if r.odleglosc_km and r.srodek_transportu != "kolej"]
-    return max(drogowe) * 2 if drogowe else None
+    if drogowe:
+        return max(drogowe) * 2
+    return km_trasy_z_mapy(s, d)
+
+
+def km_trasy_z_mapy(s: Session, d: Delegacja) -> int | None:
+    """Km tam i z powrotem: miasto jednostki → miejsce delegacji z usługi mapowej (S22IT1S0P2-239), × 2."""
+    jednostka = jednostka_delegacji(s, d)
+    if jednostka is None or not d.miejsce_docelowe:
+        return None
+    try:
+        prosta = odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe)
+    except OdlegloscNiedostepna:
+        return None
+    return km_trasy(prosta, POJAZD_PRYWATNY) * 2
 
 
 def zwrot_kilometrowki(km: int | None) -> Decimal:

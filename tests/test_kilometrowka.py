@@ -5,10 +5,13 @@ from datetime import date, time
 from decimal import Decimal
 
 import pytest
+from conftest import WSPOLRZEDNE
 from fastapi.testclient import TestClient
 from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import select
+from test_odleglosci import niedostepna
 
+from kwatermistrz import odleglosci as o
 from kwatermistrz.agents import AGENCI
 from kwatermistrz.agents.rozliczenia import TYP_DECYZJI
 from kwatermistrz.agents.zgodnosc import TYP_DECYZJI as TYP_WERYFIKACJI
@@ -57,7 +60,7 @@ def przejazd(kierunek, srodek, km, status=StatusRezerwacji.PROPOZYCJA, id_polacz
     )
 
 
-def delegacja(srodek="samochód prywatny", warianty=()):
+def delegacja(srodek="samochód prywatny", warianty=(), miejsce="Toruń"):
     with sesja() as s:
         s.add(
             Delegacja(
@@ -65,7 +68,7 @@ def delegacja(srodek="samochód prywatny", warianty=()):
                 id_zolnierza="ZOL-003",
                 dane_wniosku={"dane_transportu": {}},
                 status=Status.DO_ROZLICZENIA,
-                miejsce_docelowe="Toruń",
+                miejsce_docelowe=miejsce,
                 data_wyjazdu=date(2026, 12, 7),
                 data_powrotu=date(2026, 12, 11),
                 srodek_transportu=srodek,
@@ -172,7 +175,21 @@ def test_delegowany_podaje_faktycznie_przejechane_km(klient, broker):
     )
 
 
-def test_bez_odleglosci_trasy_delegowany_musi_podac_km(klient, broker):
+def test_trasa_spoza_ewidencji_liczona_z_mapy_bez_wariantow():
+    """Bez wariantów z odległością (np. Gdańsk – brak połączeń w ewidencji) km liczy usługa mapowa, jak w 239."""
+    delegacja(miejsce="Gdańsk")
+    with sesja() as s:
+        assert (
+            propozycja_km(s, s.get(Delegacja, ID))
+            == o.km_trasy(o.odleglosc_prosta_km(WSPOLRZEDNE["warszawa"], WSPOLRZEDNE["gdańsk"]), "samochód prywatny")
+            * 2
+        )
+        assert propozycja_km(s, s.get(Delegacja, ID)) == 738  # ≈ 284 km w linii prostej × 1,3 = 369 km, × 2
+
+
+def test_bez_odleglosci_trasy_delegowany_musi_podac_km(klient, broker, monkeypatch):
+    """Usługa mapowa niedostępna i brak wariantów z odległością – km podaje delegowany."""
+    monkeypatch.setattr(o, "wspolrzedne_miejscowosci", niedostepna)
     delegacja()
     strona = klient.get(f"/app/wnioski/{ID}/rozliczenie").text
     assert "Odległość trasy nie jest znana – podaj liczbę przejechanych km" in strona
