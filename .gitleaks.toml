@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fikcyjny klucz idempotencji z testu regresyjnego, nie poświadczenie"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = ['''wniosek-abc-123''']
+paths = ['''tests/test_api\.py''']

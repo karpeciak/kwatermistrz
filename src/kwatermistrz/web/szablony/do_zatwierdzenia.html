@@ -5,7 +5,7 @@
 
 {# S22IT1S0P2-35: dostępny budżet jednostki i koszt zaznaczonych wniosków #}
 {% if budzet %}
-<article class="budzet" aria-label="Budżet delegacji jednostki">
+<article class="budzet" aria-label="Budżet delegacji jednostki" data-pozostalo="{{ budzet.pozostaly | float }}">
   <div class="grid">
     <div><small>Budżet przyznany</small><p>{{ budzet.przyznany | kwota }}</p></div>
     <div><small>Wykorzystany</small><p>{{ budzet.wykorzystany | kwota }}</p></div>
@@ -58,25 +58,7 @@
   </div>
 </fieldset>
 
-<script>
-  (() => {
-    const pozostalo = {{ (budzet.pozostaly if budzet else 0) | float }};
-    const suma = document.getElementById("suma-zaznaczonych");
-    const ostrzezenie = document.getElementById("ostrzezenie-budzetu");
-    const zl = new Intl.NumberFormat("pl-PL", { style: "currency", currency: "PLN" });
-    const pola = () => [...document.querySelectorAll('input[name="wnioski"]')];
-    function przelicz() {
-      const razem = pola().filter((p) => p.checked).reduce((a, p) => a + Number(p.dataset.koszt || 0), 0);
-      if (suma) suma.textContent = zl.format(razem);
-      if (ostrzezenie) ostrzezenie.hidden = razem <= pozostalo;
-    }
-    document.addEventListener("change", (e) => {
-      if (e.target.id === "zaznacz-wszystkie") pola().forEach((p) => { p.checked = e.target.checked; });
-      przelicz();
-    });
-    przelicz();
-  })();
-</script>
+<script src="/statyczne/do_zatwierdzenia.js" defer></script>
 {% else %}
 <article class="pusto"><p>Brak wniosków oczekujących na Twoją decyzję.</p></article>
 {% endif %}

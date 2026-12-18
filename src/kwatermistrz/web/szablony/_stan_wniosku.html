@@ -1,8 +1,7 @@
 {% set w = d.dane_wniosku %}
 <div id="stan-wniosku"
-     {% if w_toku %}hx-get="/app/wnioski/{{ d.id_delegacji }}/stan" hx-trigger="every 3s" hx-swap="outerHTML"
-     hx-on::send-error="this.querySelector('.brak-polaczenia').hidden = false"
-     hx-on::response-error="this.querySelector('.brak-polaczenia').hidden = false"{% endif %}>
+     {% if w_toku %}data-stan-wniosku hx-get="/app/wnioski/{{ d.id_delegacji }}/stan"
+     hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
 
   <div class="naglowek-strony">
     <h2>Wniosek {{ d.id_delegacji }}</h2>

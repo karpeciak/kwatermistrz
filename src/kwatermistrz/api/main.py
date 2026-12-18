@@ -95,6 +95,39 @@ def zapisz_odmowe(request: Request, exc: OdmowaDostepu) -> None:
         log.exception("Nie zapisano zdarzenia odmowy dostępu")
 
 
+# Interfejs aplikacji nie wykonuje skryptów osadzonych w HTML. Dokumentacja OpenAPI
+# generowana przez FastAPI wymaga natomiast skryptu inicjalizującego Swagger UI.
+POLITYKA_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' https://unpkg.com; "
+    "style-src 'self' https://cdn.jsdelivr.net; "
+    "img-src 'self' data:; "
+    "font-src 'self' https://cdn.jsdelivr.net; "
+    "connect-src 'self'; object-src 'none'; base-uri 'self'; "
+    "frame-ancestors 'none'; form-action 'self'"
+)
+POLITYKA_CSP_DOKUMENTACJI = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' https://fastapi.tiangolo.com data:; "
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def naglowki_bezpieczenstwa(request: Request, call_next):
+    """Dodaj nagłówki ochronne bez ufania nagłówkom proxy od klienta."""
+    odpowiedz = await call_next(request)
+    polityka = POLITYKA_CSP_DOKUMENTACJI if request.url.path in {"/docs", "/redoc"} else POLITYKA_CSP
+    odpowiedz.headers["Content-Security-Policy"] = polityka
+    odpowiedz.headers["X-Content-Type-Options"] = "nosniff"
+    odpowiedz.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.scheme == "https":
+        odpowiedz.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return odpowiedz
+
+
 @app.exception_handler(StarletteHTTPException)
 async def blad_http(request: Request, exc: StarletteHTTPException):
     if isinstance(exc, OdmowaDostepu):

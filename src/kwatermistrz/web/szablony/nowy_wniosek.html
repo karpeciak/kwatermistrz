@@ -15,8 +15,8 @@
 <div class="komunikat" role="status">
   <p><strong>Masz niezłożony wniosek</strong> z {{ robocza.data_ostatniej_zmiany | czas }}
     (etap: {{ robocza.etap_przygotowania }}). Zapisane dane są wpisane poniżej – dokończ od miejsca przerwania.</p>
-  <form method="post" action="/app/wnioski/nowy/roboczy/rezygnacja" class="przyciski-formularza"
-        onsubmit="return confirm('Usunąć zapisaną wersję roboczą i zacząć od nowa?')">
+  <form method="post" action="/app/wnioski/nowy/roboczy/rezygnacja"
+        class="przyciski-formularza potwierdz-rezygnacje">
   <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="secondary outline">Zrezygnuj i zacznij od nowa</button>
   </form>
@@ -153,39 +153,5 @@
   </div>
 </form>
 <script src="/statyczne/miejscowosci.js" defer></script>
-
-<script>
-  (() => {
-    const f = document.getElementById("formularz-wniosku");
-    const pole = (n) => f.elements[n];
-    const mapowanie = [["cel_wyjazdu", "cel"], ["miejsce_docelowe", "miejsce"], ["data_wyjazdu", "od"], ["data_powrotu", "do"]];
-    const poczatkowy = pole("id_przedsiewziecia").selectedOptions[0];
-    for (const [nazwa, klucz] of mapowanie) {
-      if (poczatkowy?.value && pole(nazwa).value === poczatkowy.dataset[klucz]) {
-        pole(nazwa).dataset.automatyczna = pole(nazwa).value;
-      }
-    }
-    pole("id_przedsiewziecia").addEventListener("change", (e) => {
-      const o = e.target.selectedOptions[0];
-      if (!o || !o.value) return;
-      for (const [nazwa, klucz] of mapowanie) {
-        if (!pole(nazwa).value || pole(nazwa).value === pole(nazwa).dataset.automatyczna) {
-          pole(nazwa).value = o.dataset[klucz];
-          pole(nazwa).dataset.automatyczna = o.dataset[klucz];
-        }
-      }
-      pole("data_powrotu").min = pole("data_wyjazdu").value;
-    });
-    pole("data_wyjazdu").addEventListener("change", () => { pole("data_powrotu").min = pole("data_wyjazdu").value; });
-    const pojazd = () => {
-      const prywatny = pole("srodek_transportu").value === "samochód prywatny";
-      document.getElementById("dane-pojazdu").hidden = !prywatny;
-      pole("nr_rejestracyjny").required = prywatny;
-      pole("pojemnosc_silnika").required = prywatny;
-    };
-    pole("srodek_transportu").addEventListener("change", pojazd);
-    pole("data_powrotu").min = pole("data_wyjazdu").value;
-    pojazd();
-  })();
-</script>
+<script src="/statyczne/nowy_wniosek.js" defer></script>
 {% endblock %}
