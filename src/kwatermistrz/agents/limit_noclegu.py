@@ -85,7 +85,9 @@ def katalog_obiektow(s: Session, d: Delegacja) -> list[ObiektZakwaterowania]:
     """Obiekty w miejscowości zadania, których nie ma wśród propozycji – do samodzielnego wyboru delegowanego."""
     zaproponowane = {z.id_obiektu for z in noclegi(s, d, StatusRezerwacji.PROPOZYCJA)}
     obiekty = s.scalars(
-        select(ObiektZakwaterowania).where(ObiektZakwaterowania.miejscowosc == miejscowosc_zadania(s, d))
+        select(ObiektZakwaterowania).where(
+            ObiektZakwaterowania.miejscowosc == miejscowosc_zadania(s, d), ObiektZakwaterowania.rodzaj != "LiteAPI"
+        )
     ).all()
     return sorted((o for o in obiekty if o.id_obiektu not in zaproponowane), key=kolejnosc)
 
@@ -112,7 +114,7 @@ def zarezerwuj(s: Session, d: Delegacja, z: Zakwaterowanie, ktx: Kontekst, uzasa
     """Rezerwacja po sprawdzeniu limitu (albo zatwierdzonego odstępstwa), miejsc i budżetu jednostki."""
     obiekt = s.get(ObiektZakwaterowania, z.id_obiektu)
     nazwa = obiekt.nazwa if obiekt else z.id_obiektu
-    if obiekt is not None and obiekt.liczba_wolnych_miejsc < 1:
+    if obiekt is not None and not z.oferta_liteapi and obiekt.liczba_wolnych_miejsc < 1:
         ktx.ostrzezenie(f"Brak wolnych miejsc w obiekcie {nazwa} – rezerwacja niemożliwa")
         return False
     roznica = zmiana_zobowiazania(z)
@@ -121,7 +123,7 @@ def zarezerwuj(s: Session, d: Delegacja, z: Zakwaterowanie, ktx: Kontekst, uzasa
         ktx.ostrzezenie(f"Nocleg {nazwa} przekracza dostępny budżet jednostki ({_kwota(budzet)}) – bez rezerwacji")
         return False
 
-    if obiekt is not None:
+    if obiekt is not None and not z.oferta_liteapi:
         obiekt.liczba_wolnych_miejsc -= 1
     z.status = StatusRezerwacji.WYBRANA
     z.uzasadnienie = uzasadnienie_wyboru(s, d, obiekt, uzasadnienie)  # S22IT1S0P2-15: obiekt cywilny
