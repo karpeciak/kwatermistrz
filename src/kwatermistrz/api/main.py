@@ -94,6 +94,7 @@ def zapisz_odmowe(request: Request, exc: OdmowaDostepu) -> None:
     except SQLAlchemyError:
         log.exception("Nie zapisano zdarzenia odmowy dostępu")
 
+
 # Interfejs aplikacji nie wykonuje skryptów osadzonych w HTML. Dokumentacja OpenAPI
 # generowana przez FastAPI wymaga natomiast skryptu inicjalizującego Swagger UI.
 POLITYKA_CSP = (

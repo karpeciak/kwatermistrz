@@ -58,9 +58,9 @@ def test_blad_odswiezania_statusu_nie_wymaga_inline_javascript():
     szablony = KATALOG_PROJEKTU / "src" / "kwatermistrz" / "web" / "szablony"
     fragment = (szablony / "_stan_wniosku.html").read_text(encoding="utf-8")
     strona = (szablony / "wniosek.html").read_text(encoding="utf-8")
-    skrypt = (
-        KATALOG_PROJEKTU / "src" / "kwatermistrz" / "web" / "statyczne" / "stan_wniosku.js"
-    ).read_text(encoding="utf-8")
+    skrypt = (KATALOG_PROJEKTU / "src" / "kwatermistrz" / "web" / "statyczne" / "stan_wniosku.js").read_text(
+        encoding="utf-8"
+    )
 
     assert "data-stan-wniosku" in fragment
     assert "hx-on" not in fragment
