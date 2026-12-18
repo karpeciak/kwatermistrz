@@ -1,0 +1,22 @@
+{% extends "baza.html" %}
+{% block tytul %}Dzienne użycie modelu AI{% endblock %}
+{% block tresc %}
+<h2>Dzienne użycie modelu AI</h2>
+<p>Dobowy limit: <strong>{{ limit }}</strong> wywołań. Koszt szacowany według stawki
+  <strong>{{ "%.6f"|format(koszt_za_milion) }}</strong> za milion tokenów.</p>
+{% if statystyki %}
+<div class="overflow-auto">
+  <table>
+    <thead><tr><th scope="col">Dzień</th><th scope="col">Wywołania</th><th scope="col">Tokeny</th><th scope="col">Błędy</th><th scope="col">Koszt szacowany</th></tr></thead>
+    <tbody>
+      {% for w in statystyki %}
+      <tr><td>{{ w.dzien }}</td><td>{{ w.wywolania }}</td><td>{{ w.tokeny }}</td><td>{{ w.bledy }}</td><td>{{ "%.6f"|format(w.koszt) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p>Nie zarejestrowano jeszcze wywołań modelu.</p>
+{% endif %}
+<p><small>Rejestr zawiera wyłącznie dzień, liczbę wywołań, tokeny, status i koszt – bez treści zapytań i danych osobowych.</small></p>
+{% endblock %}

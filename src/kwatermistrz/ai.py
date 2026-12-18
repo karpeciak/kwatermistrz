@@ -31,10 +31,17 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
 from typing import Any, Protocol
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from .audit import Decyzja
 from .config import settings
+from .db import STREFA, sesja
+from .models import UzycieModeluAI
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +67,10 @@ _POLA_KONTAKTOWE = {"email", "e_mail", "telefon", "numer_telefonu"}
 
 class BladModelu(Exception):
     """Model nie odpowiedział albo jego odpowiedź nie nadaje się do użycia (opis bez danych i kluczy)."""
+
+
+class LimitModelu(BladModelu):
+    """Dobowy limit wywołań modelu został wykorzystany."""
 
 
 @dataclass(frozen=True)
@@ -192,7 +203,12 @@ def sprawdz_polaczenie() -> tuple[bool, str]:
         klient = klient_modelu()
         if klient is None:
             return False, stan
-        odp = klient.zapytaj('Sprawdzenie połączenia. Zwróć {"gotowy": true, "pewnosc": 1}.', {}, max_tokens=20)
+        odp = _zapytaj(
+            klient,
+            'Sprawdzenie połączenia. Zwróć {"gotowy": true, "pewnosc": 1}.',
+            {},
+            max_tokens=20,
+        )
     except BladModelu as e:
         return False, f"błąd połączenia: {e}"
     except ImportError:
@@ -244,6 +260,56 @@ def anonimizuj_dane(dane: Any, nazwa_pola: str = "") -> Any:
     return dane
 
 
+def _zarezerwuj_wywolanie() -> int:
+    """Atomowo zajmuje kolejny numer w polskim dniu; unikalność w bazie rozstrzyga wyścigi między procesami."""
+    limit = settings.dzienny_limit_wywolan_modelu
+    dzien = datetime.now(STREFA).date()
+    if limit <= 0:
+        raise LimitModelu(f"dobowy limit wywołań modelu ({limit}) został wyczerpany")
+    for _ in range(limit + 1):
+        try:
+            with sesja() as s:
+                ostatni = (
+                    s.scalar(select(func.max(UzycieModeluAI.numer_w_dniu)).where(UzycieModeluAI.dzien == dzien)) or 0
+                )
+                if ostatni >= limit:
+                    raise LimitModelu(f"dobowy limit wywołań modelu ({limit}) został wyczerpany")
+                wpis = UzycieModeluAI(dzien=dzien, numer_w_dniu=ostatni + 1)
+                s.add(wpis)
+                s.flush()
+                return wpis.id_uzycia
+        except IntegrityError:
+            continue
+    raise LimitModelu(f"dobowy limit wywołań modelu ({limit}) został wyczerpany")
+
+
+def _zakoncz_wywolanie(id_uzycia: int, *, odpowiedz: OdpowiedzModelu | None = None) -> None:
+    with sesja() as s:
+        wpis = s.get(UzycieModeluAI, id_uzycia)
+        if wpis is None:
+            return
+        if odpowiedz is None:
+            wpis.status = "błąd"
+            return
+        wpis.status = "sukces"
+        wpis.tokeny = odpowiedz.tokeny
+        wpis.wersja_modelu = odpowiedz.wersja_modelu[:40]
+        if odpowiedz.tokeny is not None:
+            koszt = Decimal(odpowiedz.tokeny) * settings.koszt_modelu_za_milion_tokenow / Decimal(1_000_000)
+            wpis.koszt = koszt.quantize(Decimal("0.000001"))
+
+
+def _zapytaj(klient: KlientModelu, instrukcja: str, dane: dict[str, Any], max_tokens: int = 300) -> OdpowiedzModelu:
+    id_uzycia = _zarezerwuj_wywolanie()
+    try:
+        odpowiedz = klient.zapytaj(instrukcja, anonimizuj_dane(dane), max_tokens)
+    except Exception:
+        _zakoncz_wywolanie(id_uzycia)
+        raise
+    _zakoncz_wywolanie(id_uzycia, odpowiedz=odpowiedz)
+    return odpowiedz
+
+
 def _nie_zmieniono_wyniku_regul(wynik: Decyzja, regulowa: Decyzja) -> None:
     """Model może uzupełnić uzasadnienie, ale nie może nadpisać decyzji podjętej według reguł."""
     chronione = ("typ", "wybrany_wariant", "liczba_wariantow", "decyzja_finansowa")
@@ -276,7 +342,7 @@ def decyzja_z_ai(
     if klient is None:
         return regulowa
     try:
-        odp = klient.zapytaj(instrukcja, anonimizuj_dane(dane), max_tokens)
+        odp = _zapytaj(klient, instrukcja, dane, max_tokens)
         pewnosc = odczytaj_pewnosc(odp.dane)
         wynik = zastosuj(odp.dane, regulowa)
         _nie_zmieniono_wyniku_regul(wynik, regulowa)

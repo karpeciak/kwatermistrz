@@ -7,7 +7,20 @@ zna agenta i delegację). Dzięki temu w modelu nie ma cyklu Agent → LogOperac
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Time
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+)
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -486,6 +499,22 @@ class LogDecyzji(Base):
     wymaga_zatwierdzenia: Mapped[bool] = mapped_column(Boolean, default=False)
     decyzja_czlowieka: Mapped[str | None] = mapped_column(String(20))  # Zatwierdzona / Odrzucona
     id_weryfikujacego: Mapped[str | None] = mapped_column(String(20))
+
+
+class UzycieModeluAI(Base):
+    """Jedno zarezerwowane wywołanie modelu, bez treści zapytania i danych osobowych (S22IT1S0P2-213)."""
+
+    __tablename__ = "uzycie_modelu_ai"
+    __table_args__ = (UniqueConstraint("dzien", "numer_w_dniu", name="uq_uzycie_modelu_ai_dzien_numer"),)
+
+    id_uzycia: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    dzien: Mapped[date] = mapped_column(Date, index=True)
+    numer_w_dniu: Mapped[int] = mapped_column(Integer)
+    znacznik_czasu: Mapped[datetime] = mapped_column(DateTime, default=teraz)
+    status: Mapped[str] = mapped_column(String(20), default="rozpoczęte")
+    tokeny: Mapped[int | None] = mapped_column(Integer)
+    koszt: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0"))
+    wersja_modelu: Mapped[str | None] = mapped_column(String(40))
 
 
 # ---------------------------------------------------------------- bezpieczeństwo
