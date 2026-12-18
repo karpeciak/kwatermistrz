@@ -1,11 +1,21 @@
-from fastapi.testclient import TestClient
+from pathlib import Path
 
-from kwatermistrz.api.main import POLITYKA_CSP, POLITYKA_CSP_DOKUMENTACJI, app, get_broker
+from fastapi.testclient import TestClient
+from pomoc_sesji import zaloguj_z_csrf
+
+from kwatermistrz.api.main import (
+    POLITYKA_CSP,
+    POLITYKA_CSP_DOKUMENTACJI,
+    app,
+    get_broker,
+)
+
+KATALOG_PROJEKTU = Path(__file__).parents[1]
 
 
 def klient(base_url: str, broker):
     app.dependency_overrides[get_broker] = lambda: broker
-    return TestClient(app, base_url=base_url)
+    return TestClient(app, base_url=base_url, follow_redirects=False)
 
 
 def test_naglowki_ochronne_sa_dodawane_do_api_i_bledow(broker):
@@ -36,8 +46,24 @@ def test_interfejs_ma_restrykcyjna_polityke_csp(broker):
 
 def test_dokumentacja_ma_ograniczony_wyjatek_dla_skryptu_swaggera(broker):
     with klient("https://testserver", broker) as c:
+        zaloguj_z_csrf(c, "DEMO-ADMIN")
         odpowiedz = c.get("/docs")
         assert odpowiedz.status_code == 200
         assert odpowiedz.headers["content-security-policy"] == POLITYKA_CSP_DOKUMENTACJI
         assert "https://cdn.jsdelivr.net" in odpowiedz.headers["content-security-policy"]
     app.dependency_overrides.clear()
+
+
+def test_blad_odswiezania_statusu_nie_wymaga_inline_javascript():
+    szablony = KATALOG_PROJEKTU / "src" / "kwatermistrz" / "web" / "szablony"
+    fragment = (szablony / "_stan_wniosku.html").read_text(encoding="utf-8")
+    strona = (szablony / "wniosek.html").read_text(encoding="utf-8")
+    skrypt = (
+        KATALOG_PROJEKTU / "src" / "kwatermistrz" / "web" / "statyczne" / "stan_wniosku.js"
+    ).read_text(encoding="utf-8")
+
+    assert "data-stan-wniosku" in fragment
+    assert "hx-on" not in fragment
+    assert '<script src="/statyczne/stan_wniosku.js" defer></script>' in strona
+    assert 'addEventListener("htmx:sendError"' in skrypt
+    assert 'addEventListener("htmx:responseError"' in skrypt
