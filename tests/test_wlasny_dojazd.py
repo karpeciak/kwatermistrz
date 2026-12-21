@@ -5,7 +5,7 @@ do porównania. Wcześniej wniosek kończył się „Brak kompletu odpowiednich 
 """
 
 import asyncio
-from datetime import time
+from datetime import datetime, time
 from decimal import Decimal
 
 import pytest
@@ -15,6 +15,7 @@ from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import select
 from test_rozklad_plk import zakoncz
 
+from kwatermistrz.agents import zmiana_przejazdu, zmiana_terminu, zmiana_w_podrozy
 from kwatermistrz.agents.transport import PRZEWOZNIK_WLASNY
 from kwatermistrz.api.main import app, get_broker
 from kwatermistrz.api.schemas import WniosekIn
@@ -136,3 +137,44 @@ def test_wybor_wlasnego_dojazdu_kilometrowka_z_wariantu_a_czas_podaje_delegowany
         assert propozycja_km(s, d) == 466  # 233 km tam + 233 km z powrotem
         czas = czas_podrozy_z_przejazdow(s, d)
         assert czas["wyjazd"] is None and czas["powrot"] is None  # godziny orientacyjne – nie do należności
+
+
+# ---------------------------------------------------------------- przegląd PO #72: agenci zmian
+
+
+@pytest.fixture
+def kolej_obok_prywatnego():
+    """Delegacja A z samochodem prywatnym i delegacja B z koleją na tej samej trasie – zwraca przejazdy B."""
+    broker = BrokerTestowy()
+    ident_a = zatwierdzony_wniosek(broker)
+    ident_b = zatwierdzony_wniosek(broker, srodek="kolej")
+    with sesja() as s:
+        assert s.get(Polaczenie, f"W-{ident_a}-T") and s.get(Polaczenie, f"W-{ident_a}-P")
+        d = s.get(Delegacja, ident_b)
+        przejazdy = s.scalars(
+            select(Przejazd).where(Przejazd.id_delegacji == ident_b, Przejazd.srodek_transportu == "kolej")
+        ).all()
+        yield s, d, {r.kierunek: r for r in przejazdy}
+
+
+def test_odwolany_przejazd_nie_dostaje_wlasnego_dojazdu_innej_delegacji(kolej_obok_prywatnego):
+    s, d, przejazdy = kolej_obok_prywatnego
+    # Tam: żaden kurs z ewidencji nie zdąży na 8:00 – wcześniej jedyną alternatywą był W-<delegacja A>-T za 0 zł
+    assert zmiana_przejazdu.znajdz_alternatywy(s, d, przejazdy["Tam"]) == []
+    powrotne = zmiana_przejazdu.znajdz_alternatywy(s, d, przejazdy["Powrót"])
+    assert powrotne and not any(p.id_polaczenia.startswith("W-") for p, _ in powrotne)
+
+
+def test_nowy_plan_po_zmianie_terminu_bez_wlasnego_dojazdu_innej_delegacji(kolej_obok_prywatnego):
+    s, _, _ = kolej_obok_prywatnego
+    for skad, dokad in (("Warszawa", "Toruń"), ("Toruń", "Warszawa")):
+        polaczenia = zmiana_terminu._polaczenia(s, skad, dokad)
+        assert polaczenia and not any(p.id_polaczenia.startswith("W-") for p in polaczenia)
+
+
+def test_zamiennik_w_podrozy_nie_jest_wlasnym_dojazdem_innej_delegacji(kolej_obok_prywatnego, monkeypatch):
+    s, d, przejazdy = kolej_obok_prywatnego
+    monkeypatch.setattr(zmiana_w_podrozy, "teraz_lokalnie", lambda: datetime(2026, 12, 7, 0, 0))
+    assert zmiana_w_podrozy.zastepczy_przejazd(s, d, przejazdy["Tam"]) is None
+    polaczenie, _ = zmiana_w_podrozy.zastepczy_przejazd(s, d, przejazdy["Powrót"])
+    assert not polaczenie.id_polaczenia.startswith("W-")

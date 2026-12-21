@@ -76,6 +76,15 @@ POJAZD_PRYWATNY = "samochód prywatny"
 DOMYSLNA_OCENA_BEZPIECZENSTWA = 5
 POLA_OCENY_SYSTEMU = ("punktualnosc", "ocena_bezpieczenstwa")
 
+# Połączenia utworzone dla jednej delegacji leżą w tej samej tabeli co wspólna ewidencja połączeń
+PREFIKS_OFERTY = "M-"  # oferta ręczna albo kurs dodany z rozkładu PKP PLK
+PREFIKS_WLASNY = "W-"  # S22IT1S0P2-246: własny dojazd samochodem prywatnym
+
+
+def polaczenie_jednej_delegacji(p: Polaczenie) -> bool:
+    """Połączenie konkretnej delegacji, a nie wspólnej ewidencji – agenci nie proponują go innym delegacjom."""
+    return p.id_polaczenia.startswith((PREFIKS_OFERTY, PREFIKS_WLASNY))
+
 
 class WariantPodrozyIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -100,7 +109,7 @@ class WariantPodrozyIn(BaseModel):
 
     @property
     def id_polaczenia(self) -> str:
-        return "M-" + self.klucz.hex[:18]
+        return PREFIKS_OFERTY + self.klucz.hex[:18]
 
 
 class WariantRozkladuIn(WariantPodrozyIn):

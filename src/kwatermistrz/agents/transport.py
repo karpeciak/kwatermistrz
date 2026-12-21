@@ -39,6 +39,7 @@ from ..podroze import (
     DOMYSLNA_OCENA_BEZPIECZENSTWA,
     DOMYSLNA_PUNKTUALNOSC,
     POJAZD_PRYWATNY,
+    PREFIKS_WLASNY,
     BladPodrozy,
     WariantRozkladuIn,
     WyborPodrozy,
@@ -46,6 +47,7 @@ from ..podroze import (
     nazwa_miejscowosci,
     nazwa_transportu,
     ocena,
+    polaczenie_jednej_delegacji,
     powod_blokady_przejazdu,
     przejazdy,
     sprawdz_decyzje,
@@ -73,7 +75,6 @@ def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
 # ---------------------------------------------------------------- S22IT1S0P2-246: własny dojazd samochodem prywatnym
 # Samochodu prywatnego nie ma w ewidencji połączeń – bez wariantu własnego wniosek „samochód prywatny” nie miał
 # wariantu zgodnego z wnioskiem (decyzja PO 21.12: wariant B – własny dojazd rekomendowany, reszta do porównania).
-PREFIKS_WLASNY = "W-"
 PRZEWOZNIK_WLASNY = "Własny dojazd (samochód prywatny)"
 SREDNIA_PREDKOSC_KMH = 70
 CZAS_BEZ_ODLEGLOSCI_MIN = 180  # bez km trasy – orientacyjnie 3 h
@@ -238,7 +239,7 @@ class AgentTransportu(Agent):
             oferty = [
                 p
                 for p in s.scalars(select(Polaczenie))
-                if not p.id_polaczenia.startswith(("M-", PREFIKS_WLASNY))
+                if not polaczenie_jednej_delegacji(p)
                 and nazwa_miejscowosci(p.skad) == nazwa_miejscowosci(skad)
                 and nazwa_miejscowosci(p.dokad) == nazwa_miejscowosci(dokad)
             ]
