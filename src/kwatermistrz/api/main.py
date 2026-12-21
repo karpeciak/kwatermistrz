@@ -37,6 +37,7 @@ from ..web import przedsiewziecia as web_przedsiewziecia
 from ..web import role as web_role
 from ..web import rozliczenia as web_rozliczenia
 from ..web import strony, wyjazd
+from ..web import uzycie_ai as web_uzycie_ai
 from ..zdarzenia import ODMOWA_DOSTEPU, adres_ip, zapisz_zdarzenie
 from . import (
     jednostki,
@@ -134,6 +135,7 @@ app.include_router(web_limity.router)
 app.include_router(web_przedsiewziecia.router)
 app.include_router(web_role.router)  # S22IT1S0P2-181
 app.include_router(web_dziennik.router)  # S22IT1S0P2-194
+app.include_router(web_uzycie_ai.router)  # S22IT1S0P2-213
 app.include_router(web_rozliczenia.router)  # S22IT1S0P2-181
 app.mount("/statyczne", StaticFiles(directory=strony.KATALOG / "statyczne"), name="statyczne")
 

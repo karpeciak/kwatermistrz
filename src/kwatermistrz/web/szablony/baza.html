@@ -29,6 +29,7 @@
         {% if moze(uzytkownik, "rozliczenia.przekazane") %}<li><a href="/app/rozliczenia">Rozliczenia</a></li>{% endif %}
         {% if moze(uzytkownik, "role.nadawanie") %}<li><a href="/app/role">Role</a></li>{% endif %}
         {% if moze(uzytkownik, "dziennik.podglad") %}<li><a href="/app/dziennik">Dziennik</a></li>{% endif %}
+        {% if moze(uzytkownik, "ai.uzycie.podglad") %}<li><a href="/app/uzycie-ai">Użycie AI</a></li>{% endif %}
         {% endif %}
         <li>
           <details class="dropdown">

@@ -178,6 +178,9 @@ ktx.decyzja(decyzja_z_ai(regulowa, "Uzasadnij wybór przejazdu w 2 zdaniach.", d
 
 - Warstwę włącza `WLACZ_AI=true` (domyślnie wyłączona); stan widać w `/health` (`"ai"`), a przy starcie agentów
   w logu jest wynik sprawdzenia połączenia.
+- Anonimizacja rozpoznaje dane osobowe po nazwach pól oraz wzorce PESEL i numerów dokumentów w tekście.
+  Imię lub nazwisko wpisane wyłącznie w wolnym tekście nie jest automatycznie rozpoznawane, dlatego takie dane
+  trzeba usunąć albo przekazać w nazwanym polu przed wywołaniem modelu.
 - Model zawsze zwraca JSON z polem `pewnosc`; decyzja modelu trafia do `log_decyzji` jako `Probabilistyczna`
   z wersją modelu. W historii wniosku widać „model AI …” albo „według reguł”.
 - W testach: `ai.ustaw_klienta(KlientTestowy({...}))` z `tests/pomoc_ai.py` (przykłady w `tests/test_warstwa_ai.py`).

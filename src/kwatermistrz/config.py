@@ -1,5 +1,6 @@
 """Konfiguracja z zmiennych środowiskowych (lokalnie: plik .env, w Azure: ustawienia Container Apps)."""
 
+from decimal import Decimal
 from secrets import token_hex
 
 from pydantic import Field, SecretStr
@@ -38,6 +39,8 @@ class Settings(BaseSettings):
     model_ai: str = "gpt-41-mini"  # nazwa wdrożenia w Foundry, nie nazwa modelu
     wersja_api_modelu: str = "2024-10-21"
     limit_czasu_modelu_s: float = 10
+    dzienny_limit_wywolan_modelu: int = Field(default=100, ge=0)
+    koszt_modelu_za_milion_tokenow: Decimal = Field(default=Decimal("0"), ge=0)
 
     # S22IT1S0P2-229: Otwarte Dane Kolejowe PKP PLK (klucz w nagłówku X-API-Key, w Azure sekret klucz-api-plk)
     plk_api_url: str = "https://pdp-api.plk-sa.pl"
