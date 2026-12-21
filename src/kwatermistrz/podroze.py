@@ -347,6 +347,7 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
                 "koszt": r.koszt_indywidualny if r.koszt_indywidualny is not None else r.koszt,
                 "koszt_pojazdu": r.koszt if r.srodek_transportu in POJAZDY_JEDNOSTKI else None,
                 "opis_kosztu": opis_kosztu(s, r, p),
+                "zrodlo_ceny": r.zrodlo_ceny,  # S22IT1S0P2-247: cena z e-IC albo komunikat o stawce za km
                 "liczba_przesiadek": p.liczba_przesiadek,
                 "punktualnosc": p.punktualnosc,
                 "bezpieczenstwo": p.ocena_bezpieczenstwa,

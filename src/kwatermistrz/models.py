@@ -370,6 +370,8 @@ class Przejazd(Base):
     kierunek: Mapped[str] = mapped_column(String(10))  # Tam / Powrót
     srodek_transportu: Mapped[str] = mapped_column(String(40))
     numer_kursu: Mapped[str | None] = mapped_column(String(40))
+    # S22IT1S0P2-247: źródło ceny biletu PKP IC („e-IC: …”) albo komunikat o rezerwie stawki za km
+    zrodlo_ceny: Mapped[str | None] = mapped_column(String(200))
     data_przejazdu: Mapped[date] = mapped_column(Date)
     id_grupy_przejazdu: Mapped[str | None] = mapped_column(String(30))
     koszt_indywidualny: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))

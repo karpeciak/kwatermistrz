@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
-from ..koszty_przejazdu import przelicz_koszty
+from ..koszty_przejazdu import przelicz_koszty, przygotuj_ceny_delegacji
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -121,8 +121,8 @@ def zapisz_koszty(s: Session, d: Delegacja, ktx: Kontekst) -> None:
             Decyzja(
                 typ=TYP_KOSZTU,
                 wybrany_wariant=f"Przeliczono warianty: {len(zmiany)}",
-                uzasadnienie="Koszt = odległość trasy × stawka za km (stawki.py, wartości przykładowe): "
-                + "; ".join(zmiany),
+                uzasadnienie="Koszt = cena biletu z e-IC dla PKP Intercity (S22IT1S0P2-247), w pozostałych "
+                "przypadkach odległość trasy × stawka za km (stawki.py, wartości przykładowe): " + "; ".join(zmiany),
                 liczba_wariantow=len(zmiany),
             )
         )
@@ -143,6 +143,7 @@ class AgentTransportu(Agent):
 
     def przygotuj_warianty(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
         odleglosc, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
+        przygotuj_ceny_delegacji(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
         if d.status != Status.ZATWIERDZONY:
             raise BladProcesu("S22IT1S0P2-27: delegacja nie jest zatwierdzona")
@@ -301,6 +302,9 @@ class AgentTransportu(Agent):
 
     def dodaj_wariant(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
         odleglosc, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
+        przygotuj_ceny_delegacji(
+            s, s.get(Delegacja, k.id_delegacji), k.dane.get("kierunek"), k.dane.get("data_przejazdu")
+        )
         d = zablokuj_delegacje(s, k.id_delegacji)
         z_rozkladu = "zrodlo_rozkladu" in k.dane
         # S22IT1S0P2-229: połączenie z rozkładu PKP PLK może dodać także delegowany

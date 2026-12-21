@@ -52,6 +52,9 @@
     <span class="wariant-opis"><span class="wariant-naglowek"><strong>{{ w.przewoznik }}</strong><strong>{% if w.koszt is not none %}{{ w.koszt | kwota }}{% else %}koszt do uzupełnienia{% endif %}</strong></span>
       <span>{{ w.godzina_odjazdu.strftime('%H:%M') }} → {{ w.przyjazd.strftime('%H:%M') }} · {{ w.czas_min }} min · {{ srodki_transportu.get(w.srodek_transportu, w.srodek_transportu) }} · {% if w.odleglosc_km %}≈ {{ w.odleglosc_km }} km{% else %}odległość do uzupełnienia{% endif %}</span>
       <small>{{ w.data_przejazdu.strftime('%d.%m.%Y') }} → {{ w.przyjazd.strftime('%d.%m.%Y') }}</small>
+      {# S22IT1S0P2-247: cena biletu PKP IC z e-IC albo rezerwa – stawka za km #}
+      {% if w.zrodlo_ceny and w.zrodlo_ceny.startswith('e-IC:') %}<small>Cena biletu z e-IC (bilet normalny, klasa 2)</small>
+      {% elif w.zrodlo_ceny %}<small class="blad">{{ w.zrodlo_ceny }}</small>{% endif %}
       {% if w.status == 'wybrana' %}<small class="etykieta">Wybrany przejazd</small>
       {% elif w.rekomendowany %}<small class="etykieta">Rekomendowany: {{ kryteria[kryterium] }}</small>
       {% elif w.spozniony %}<small class="blad">Przyjazd po rozpoczęciu szkolenia</small>

@@ -120,6 +120,7 @@ S22IT1S0P2-198, razem z przełącznikiem `wlacz_ai`). Nazwy wynikają ze zmienny
 | Azure AI Foundry, model `gpt-4.1-mini` | podpowiedzi i uzasadnienia agentów | `ADRES_API_MODELU`, `KLUCZ_API_MODELU`, `MODEL_AI` | S22IT1S0P2-198, -222 |
 | PKP PLK – Otwarte Dane Kolejowe | rozkłady jazdy pociągów | `KLUCZ_API_PLK` | S22IT1S0P2-229 |
 | LiteAPI (sandbox) | wyszukiwanie hoteli, bez prawdziwej rezerwacji | `KLUCZ_API_LITEAPI` | S22IT1S0P2-234 |
+| PKP Intercity – serwis e-IC | aktualne ceny biletów TLK/IC/EIC/EIP (bez klucza) | `CENY_EIC` (domyślnie `true`) | S22IT1S0P2-247 |
 
 ### Zasady wspólne
 
@@ -204,6 +205,21 @@ with httpx.Client(
 ) as http:
     przewoznicy = http.get("/api/v1/dictionaries/carriers").raise_for_status().json()
 ```
+
+### Ceny biletów PKP Intercity – e-IC
+
+Decyzja PO (21.12): koszt połączenia PKP Intercity to aktualna cena biletu z serwisu e-IC (`ceny_eic.py`).
+PKP IC nie udostępnia API partnerom (integracje UWH wstrzymane do IV kw. 2027), więc korzystamy z publicznej bramki,
+z której korzysta strona ebilet.intercity.pl (`api-gateway.intercity.pl/server/public/endpoint`: `Pociagi`,
+`Sprzedaz`). Interfejs jest nieudokumentowany – może się zmienić bez zapowiedzi.
+
+- Tylko połączenia bezpośrednie PKP Intercity, bilet normalny, klasa 2, stacje główne miast z
+  `dane/stacje_ic.csv` (miasta z tabeli odległości). Polregio i inni przewoźnicy – stawka za km.
+- Ceny pobiera Agent Transportu przed zablokowaniem delegacji, dwa zapytania na kierunek i dzień, z buforem
+  (1 h, po błędzie 5 min). Przeliczanie kosztów czyta tylko bufor.
+- Gdy się nie uda: **„Nie udało się pobrać aktualnej ceny. Stawka liczona według km”** i koszt km × stawka (240).
+- Bez klucza i bez danych osobowych w zapytaniach. `CENY_EIC=false` wyłącza pobieranie.
+- Testy i CI tylko na atrapach (`conftest.py` wyłącza ceny e-IC, `tests/test_ceny_eic.py` używa `httpx.MockTransport`).
 
 ### Hotele – LiteAPI (sandbox)
 
