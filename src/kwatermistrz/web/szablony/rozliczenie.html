@@ -56,6 +56,14 @@
              {% if r and r.bezplatne_zakwaterowanie %}checked{% endif %}>
       Zapewniono mi bezpłatne zakwaterowanie
     </label>
+    {# S22IT1S0P2-241: zwrot za pojazd prywatny – km tam i z powrotem × 1,15 zł/km #}
+    {% if pojazd_prywatny %}
+    <label for="km_pojazdu_prywatnego">Przejechane km pojazdem prywatnym (tam i z powrotem) – zwrot 1,15 zł/km
+      <input id="km_pojazdu_prywatnego" name="km_pojazdu_prywatnego" type="number" min="1" max="10000" step="1" inputmode="numeric"
+             value="{{ r.km_pojazdu_prywatnego if r and r.km_pojazdu_prywatnego else (propozycja_km or '') }}" {% if not propozycja_km %}required{% endif %}>
+      <small>{% if propozycja_km %}Podpowiedź z odległości trasy: {{ propozycja_km }} km. Puste pole = ta wartość; wpisz inną, jeśli przejechałeś więcej lub mniej.{% else %}Odległość trasy nie jest znana – podaj liczbę przejechanych km.{% endif %} Numer rejestracyjny i pojemność silnika nie są potrzebne.</small>
+    </label>
+    {% endif %}
     <button type="submit">Zapisz czas podróży i świadczenia</button>
   </form>
   {% else %}
@@ -66,6 +74,7 @@
     <dt>Zapewnione posiłki</dt>
     <dd>{% for posilek, liczba in posilki.items() %}{{ posilek }} × {{ liczba }}{% if not loop.last %}, {% endif %}{% else %}brak{% endfor %}</dd>
     <dt>Bezpłatne zakwaterowanie</dt><dd>{{ "tak" if r.bezplatne_zakwaterowanie else "nie" }}</dd>
+    {% if opis_kilometrowki %}<dt>Pojazd prywatny</dt><dd>{{ opis_kilometrowki }}</dd>{% endif %}
   </dl>
   {% endif %}
 </article>
@@ -129,7 +138,7 @@
     <table class="wyliczenie">
       <tbody>
         <tr><th scope="row">Dieta</th><td>{{ "%.2f" | format(r.dieta or 0) }} zł</td></tr>
-        <tr><th scope="row">Zwrot kosztów przejazdu</th><td>{{ "%.2f" | format(r.zwrot_przejazdu or 0) }} zł</td></tr>
+        <tr><th scope="row">Zwrot kosztów przejazdu{% if opis_kilometrowki %}<br><small>w tym {{ opis_kilometrowki }}</small>{% endif %}</th><td>{{ "%.2f" | format(r.zwrot_przejazdu or 0) }} zł</td></tr>
         <tr><th scope="row">Zwrot kosztów noclegu</th><td>{{ "%.2f" | format(r.zwrot_noclegu or 0) }} zł</td></tr>
         <tr><th scope="row">Ryczałty</th><td>{{ "%.2f" | format(r.ryczalty or 0) }} zł</td></tr>
         <tr class="razem"><th scope="row">Kwota należności</th><td>{{ "%.2f" | format(r.kwota_naleznosci) }} zł</td></tr>

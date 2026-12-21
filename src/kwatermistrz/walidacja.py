@@ -6,13 +6,9 @@ from datetime import date, datetime
 FORMATY_DATY = ("%Y-%m-%d", "%d.%m.%Y")
 
 # S22IT1S0P2-12: pola wymagane dla danego środka transportu.
-# Lista wymaga uzgodnienia w zespole – dopóki jej nie ma, system stosuje tylko zatwierdzone warunki.
-WYMAGANE_POLA_TRANSPORTU: dict[str, dict[str, str]] = {
-    "samochód prywatny": {
-        "nr_rejestracyjny": "numer rejestracyjny",
-        "pojemnosc_silnika": "pojemność silnika",
-    },
-}
+# S22IT1S0P2-241: pojazd prywatny bez danych pojazdu – zwrot 1,15 zł/km bez podziału na pojemność silnika,
+# więc numer rejestracyjny i pojemność nie są już wymagane. Mechanizm zostaje dla innych środków.
+WYMAGANE_POLA_TRANSPORTU: dict[str, dict[str, str]] = {}
 
 
 @dataclass(frozen=True)
