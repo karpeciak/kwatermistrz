@@ -6,7 +6,8 @@ Przebieg:
 2. `wylicz` (reguły w `wylicz_naleznosci`, stawki w `stawki.py`) – S22IT1S0P2-61, -63:
    - dieta: podróż do doby – poniżej 8 h nie przysługuje, 8–12 h połowa, ponad 12 h całość; dłuższa – każda pełna
      doba całość, niepełna do 8 h połowa, ponad 8 h całość; pomniejszona o zapewnione posiłki,
-   - zwrot przejazdu: bilety oraz pozostałe dokumenty (faktura, inny),
+   - zwrot przejazdu: bilety oraz pozostałe dokumenty (faktura, inny) oraz pojazd prywatny – przejechane km
+     × 1,15 zł/km (S22IT1S0P2-241, `kilometrowka.py`),
    - zwrot noclegu: rachunki do wysokości `LIMIT_NOCLEGOWY` × liczba noclegów; nadwyżka → `przekracza_limit=True`,
      `kwota_uznana` = do limitu (scenariusz 1a–2a),
    - ryczałty: komunikacja miejscowa za każdą rozpoczętą dobę; nocleg bez rachunku i bez bezpłatnego
@@ -27,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
+from ..kilometrowka import opis_kilometrowki, zwrot_kilometrowki
 from ..limity_finansowe import budzet_i_wykorzystanie
 from ..messaging import Komunikat, Typ
 from ..models import DokumentKosztowy, Rozliczenie, StatusRozliczenia
@@ -83,6 +85,7 @@ def wylicz_naleznosci(
     posilki: dict[str, int],
     bezplatne_zakwaterowanie: bool,
     dokumenty: list[tuple[str, Decimal]],
+    kilometrowka: Decimal = Decimal("0"),
 ) -> Wyliczenie:
     """Składniki należności z faktycznego czasu podróży, świadczeń i dokumentów (rodzaj, kwota) w kolejności dat."""
     godziny = (powrot - wyjazd).total_seconds() / 3600
@@ -99,7 +102,7 @@ def wylicz_naleznosci(
     noclegi = max(0, (powrot.date() - wyjazd.date()).days)
 
     limit_noclegow = LIMIT_NOCLEGOWY * noclegi
-    przejazd = nocleg = Decimal("0")
+    przejazd, nocleg = kilometrowka, Decimal("0")  # S22IT1S0P2-241: zwrot za pojazd prywatny
     uznane: list[Decimal] = []
     rachunki = 0
     for rodzaj, kwota in dokumenty:
@@ -148,6 +151,7 @@ class AgentRozliczen(Agent):
             r.zapewnione_posilki or {},
             r.bezplatne_zakwaterowanie,
             [(dok.rodzaj, dok.kwota) for dok in dokumenty],
+            zwrot_kilometrowki(r.km_pojazdu_prywatnego),
         )
 
         # S22IT1S0P2-63: pozycja uwzględniona do wysokości limitu i oznaczona
@@ -169,6 +173,8 @@ class AgentRozliczen(Agent):
             f"ryczałty {w.ryczalty:.2f} zł"
         )
         # S22IT1S0P2-242: czas podróży z godzin wybranych przejazdów albo podany przez delegowanego
+        if r.km_pojazdu_prywatnego:
+            skladniki += "; w przejeździe " + opis_kilometrowki(r.km_pojazdu_prywatnego, r.zrodlo_km_pojazdu)
         zrodlo = zrodlo_czasu_podrozy(czas_podrozy_z_przejazdow(s, d), r.faktyczny_wyjazd, r.faktyczny_powrot)
         ktx.opis = f"Należność {w.kwota_naleznosci:.2f} zł ({skladniki})"
         jednostka = jednostka_delegacji(s, d)
