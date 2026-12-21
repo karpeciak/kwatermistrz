@@ -115,6 +115,7 @@ from ..przynaleznosc import (
     moze_zmienic_jednostke,
     zmien_jednostke,
 )
+from ..rekomendacje_ai import ZNACZNIK_AI
 from ..sesje import CIASTECZKO, CZAS_SESJI, token_csrf, utworz_sesje
 from ..uprawnienia import (
     OdmowaDostepu,
@@ -167,6 +168,7 @@ SLOWNIK_STATUSOW = {
 WYNIK_DOKUMENT_PRZYJETY = "dokument-przyjety"
 
 szablony = Jinja2Templates(directory=KATALOG / "szablony")
+szablony.env.globals["ZNACZNIK_AI"] = ZNACZNIK_AI  # S22IT1S0P2-208: oznaczenie uzasadnienia od modelu AI
 router = APIRouter(prefix="/app", include_in_schema=False, dependencies=[Depends(chron_formularze)])
 
 

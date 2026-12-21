@@ -6,6 +6,9 @@ Wywołuje go Agent Zakwaterowania po komunikacie `wybor.zakwaterowanie` z ekranu
   dla Koordynatora,
 - obiekt wymagający odstępstwa (scenariusz 3a–4a): status `DO_DECYZJI_PRZELOZONEGO` z uzasadnieniem
   delegowanego, powiadomienie przełożonego i delegowanego.
+- S22IT1S0P2-208 (4a): do przełożonego trafia uzasadnienie delegowanego razem z uzasadnieniem odstępstwa
+  przygotowanym przez system (wyliczenie przekroczenia z reguł, opcjonalnie opis modelu AI); przy wyborze obiektu
+  rekomendowanego bez własnego uzasadnienia zapisuje się uzasadnienie rekomendacji.
 - S22IT1S0P2-40: wniosek o odstępstwo także dla obiektu wstrzymanego ponad limitem (2a – tylko gdy nie ma
   propozycji w limicie); rezerwacja sprawdza budżet jednostki i aktualizuje jego zobowiązania
   (`limit_noclegu.zarezerwuj`).
@@ -54,6 +57,8 @@ def zapisz_wybor_zakwaterowania(s: Session, k: Komunikat, ktx: Kontekst) -> None
             ktx.ostrzezenie("Wybór wariantu wymagającego odstępstwa bez uzasadnienia – wybór pominięty")
             return
         z.status = StatusRezerwacji.DO_DECYZJI_PRZELOZONEGO
+        if z.uzasadnienie:  # S22IT1S0P2-208: uzasadnienie odstępstwa przygotowane przez system
+            uzasadnienie = f"{uzasadnienie}\nUzasadnienie systemu: {z.uzasadnienie}"
         z.uzasadnienie = uzasadnienie
         wnioskodawca = s.get(Zolnierz, d.id_zolnierza)
         przelozony = d.id_zatwierdzajacego or (wnioskodawca.id_przelozonego if wnioskodawca else None)
@@ -67,7 +72,8 @@ def zapisz_wybor_zakwaterowania(s: Session, k: Komunikat, ktx: Kontekst) -> None
         return
 
     uzasadnienie = uzasadnienie or (
-        "Obiekt w limicie noclegowym"
+        (z.rekomendowany and z.uzasadnienie)  # S22IT1S0P2-208: zaakceptowana rekomendacja z uzasadnieniem
+        or "Obiekt w limicie noclegowym"
         + (f", czas dojazdu na miejsce zadania {z.czas_dojazdu_min} min" if z.czas_dojazdu_min is not None else "")
     )
     if zarezerwuj(s, d, z, ktx, uzasadnienie):  # S22IT1S0P2-40: limit, budżet i zobowiązania jednostki

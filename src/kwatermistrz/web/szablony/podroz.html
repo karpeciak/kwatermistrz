@@ -1,6 +1,7 @@
 {% extends "baza.html" %}
 {% block tytul %}Podróż {{ d.id_delegacji }}{% endblock %}
 {% block tresc %}
+{% from "_uzasadnienie.html" import uzasadnienie %}
 <p class="okruszki"><a href="/app/podroze">Podróże</a> / <a href="/app/wnioski/{{ d.id_delegacji }}">{{ d.id_delegacji }}</a></p>
 <div class="naglowek-strony">
   <div><h2>Wybór wariantu podróży</h2><p>{{ trasa[0] }} → {{ trasa[1] }} · {{ d.data_wyjazdu.strftime('%d.%m.%Y') if d.data_wyjazdu else '—' }}–{{ d.data_powrotu.strftime('%d.%m.%Y') if d.data_powrotu else '—' }}</p></div>
@@ -54,14 +55,16 @@
       <small>{{ w.data_przejazdu.strftime('%d.%m.%Y') }} → {{ w.przyjazd.strftime('%d.%m.%Y') }}</small>
       {% if w.status == 'wybrana' %}<small class="etykieta">Wybrany przejazd</small>
       {% elif w.rekomendowany %}<small class="etykieta">Rekomendowany: {{ kryteria[kryterium] }}</small>
+        {% if w.uzasadnienie %}{{ uzasadnienie(w.uzasadnienie) }}{% endif %}
       {% elif w.spozniony %}<small class="blad">Przyjazd po rozpoczęciu szkolenia</small>
+      {% elif w.poza_terminem %}<small class="blad">Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m') }})</small>
       {% elif not w.zgodny_z_preferencja %}<small>Zmiana środka transportu</small>{% endif %}
     </span>
   </label>
   <details class="szczegoly-wariantu"><summary>Szczegóły i źródło</summary>
     <dl class="metryki"><dt>Przesiadki</dt><dd>{{ w.liczba_przesiadek }}</dd><dt>Punktualność</dt><dd>{{ '%.0f'|format(w.punktualnosc * 100) }}%</dd><dt>Bezpieczeństwo</dt><dd>{{ w.bezpieczenstwo }}/5</dd></dl>
     {% if w.rekomendowany %}<p>{{ w.podstawa_rekomendacji }}</p>{% endif %}
-    <p>{{ w.uzasadnienie }}</p>{% if w.zrodlo %}<small>{{ w.zrodlo }}</small>{% endif %}
+    {% if not w.rekomendowany or w.status == 'wybrana' %}<p>{{ w.uzasadnienie }}</p>{% endif %}{% if w.zrodlo %}<small>{{ w.zrodlo }}</small>{% endif %}
     {% if w.odleglosc_km %}<p><small>Odległość {{ w.odleglosc_km }} km – {{ w.zrodlo_odleglosci }}.</small></p>{% endif %}
     <p><small>Koszt: {{ w.opis_kosztu }}.</small></p>
   </details>

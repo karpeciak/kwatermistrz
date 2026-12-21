@@ -176,6 +176,12 @@ def zastosuj(odp: dict, d: Decyzja) -> Decyzja:  # sprawdza odpowiedź; ValueErr
 ktx.decyzja(decyzja_z_ai(regulowa, "Uzasadnij wybór przejazdu w 2 zdaniach.", dane_bez_danych_osobowych, zastosuj))
 ```
 
+Wywołanie modelu wewnątrz transakcji agenta trzymałoby blokady w bazie przez czas odpowiedzi, dlatego
+S22IT1S0P2-208 dodał `Kontekst.po_zatwierdzeniu(krok)`: krok działa w osobnym wątku po zatwierdzeniu transakcji,
+a przed zapisem logu decyzji. Gotowy wzorzec dla uzasadnienia rekomendacji to `rekomendacje_ai.uzasadnij`
+(używają go Agent Transportu i Agent Zakwaterowania): reguły wybierają wariant i liczą koszt, model pisze tylko
+krótkie uzasadnienie, które ekran oznacza jako „AI”.
+
 - Warstwę włącza `WLACZ_AI=true` (domyślnie wyłączona); stan widać w `/health` (`"ai"`), a przy starcie agentów
   w logu jest wynik sprawdzenia połączenia.
 - Anonimizacja rozpoznaje dane osobowe po nazwach pól oraz wzorce PESEL i numerów dokumentów w tekście.
