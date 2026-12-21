@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 
 from .models import Delegacja, Przejazd, StatusRezerwacji
 from .odleglosci import OdlegloscNiedostepna, wyznacz_odleglosc
+from .podroze import POJAZD_PRYWATNY
 from .przynaleznosc import jednostka_delegacji
 from .stawki import STAWKA_ZA_KM
 
-POJAZD_PRYWATNY = "samochód prywatny"
 STAWKA_POJAZDU_PRYWATNEGO = STAWKA_ZA_KM[POJAZD_PRYWATNY]
 ZRODLO_TRASA = "z odległości trasy (szacunek)"
 ZRODLO_DELEGOWANY = "podał delegowany"

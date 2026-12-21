@@ -15,7 +15,7 @@ Przebieg:
    - `ktx.wyslij(Typ.WYNIK_TRANSPORTU)` – Koordynator sprawdzi, czy wyjazd jest zorganizowany.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from pydantic import ValidationError
@@ -36,11 +36,15 @@ from ..models import (
 )
 from ..odleglosci import OdlegloscNiedostepna, OdlegloscTrasy, km_trasy, uzupelnij_odleglosci, wyznacz_odleglosc
 from ..podroze import (
+    DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    DOMYSLNA_PUNKTUALNOSC,
+    POJAZD_PRYWATNY,
     BladPodrozy,
     WariantRozkladuIn,
     WyborPodrozy,
     granice_przejazdu,
     nazwa_miejscowosci,
+    nazwa_transportu,
     ocena,
     powod_blokady_przejazdu,
     przejazdy,
@@ -64,6 +68,74 @@ def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
     if d is None:
         return pobierz_delegacje(s, id_delegacji)
     return d
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-246: własny dojazd samochodem prywatnym
+# Samochodu prywatnego nie ma w ewidencji połączeń – bez wariantu własnego wniosek „samochód prywatny” nie miał
+# wariantu zgodnego z wnioskiem (decyzja PO 21.12: wariant B – własny dojazd rekomendowany, reszta do porównania).
+PREFIKS_WLASNY = "W-"
+PRZEWOZNIK_WLASNY = "Własny dojazd (samochód prywatny)"
+SREDNIA_PREDKOSC_KMH = 70
+CZAS_BEZ_ODLEGLOSCI_MIN = 180  # bez km trasy – orientacyjnie 3 h
+ZAPAS_PRZED_ROZPOCZECIEM = timedelta(minutes=30)
+ODJAZD_TAM_DOMYSLNY = time(8, 0)
+ODJAZD_POWROT = time(16, 0)
+
+
+def czas_jazdy_min(odleglosc: OdlegloscTrasy | None) -> int:
+    if odleglosc is None:
+        return CZAS_BEZ_ODLEGLOSCI_MIN
+    km = odleglosc.km(POJAZD_PRYWATNY)
+    return max(15, -(-km * 60 // SREDNIA_PREDKOSC_KMH))  # w górę, co najmniej 15 min
+
+
+def dodaj_wariant_wlasny(
+    s: Session,
+    d: Delegacja,
+    kierunek: str,
+    skad: str,
+    dokad: str,
+    data,
+    deadline: datetime | None,
+    odleglosc: OdlegloscTrasy | None,
+) -> Przejazd:
+    """Wariant „Własny dojazd” w kierunku: godziny orientacyjne, koszt km × 1,15 zł liczy `przelicz_koszty`."""
+    czas = czas_jazdy_min(odleglosc)
+    if kierunek == "Tam":
+        if deadline is not None and deadline.date() == data:
+            odjazd = deadline - ZAPAS_PRZED_ROZPOCZECIEM - timedelta(minutes=czas)
+            odjazd = max(odjazd, datetime.combine(data, time(0, 0)))
+        else:
+            odjazd = datetime.combine(data, ODJAZD_TAM_DOMYSLNY)
+    else:
+        odjazd = datetime.combine(data, ODJAZD_POWROT)
+    odjazd = odjazd.replace(second=0, microsecond=0)
+    id_polaczenia = f"{PREFIKS_WLASNY}{d.id_delegacji}-{'T' if kierunek == 'Tam' else 'P'}"[:20]
+    pol = s.get(Polaczenie, id_polaczenia)
+    if pol is None:
+        pol = Polaczenie(id_polaczenia=id_polaczenia)
+        s.add(pol)
+    pol.skad, pol.dokad, pol.srodek_transportu, pol.przewoznik = skad, dokad, POJAZD_PRYWATNY, PRZEWOZNIK_WLASNY
+    pol.godzina_odjazdu = odjazd.time()
+    pol.godzina_przyjazdu = (odjazd + timedelta(minutes=czas)).time()
+    pol.czas_min, pol.liczba_przesiadek, pol.koszt = czas, 0, Decimal("0")
+    pol.punktualnosc = float(DOMYSLNA_PUNKTUALNOSC) / 100
+    pol.ocena_bezpieczenstwa = DOMYSLNA_OCENA_BEZPIECZENSTWA
+    r = Przejazd(
+        id_delegacji=d.id_delegacji,
+        kierunek=kierunek,
+        srodek_transportu=POJAZD_PRYWATNY,
+        data_przejazdu=data,
+        id_polaczenia=id_polaczenia,
+        koszt=None,  # S22IT1S0P2-240/241: km trasy × 1,15 zł/km – przelicz_koszty
+        koszt_indywidualny=None,
+        status=StatusRezerwacji.PROPOZYCJA,
+        rekomendowany=False,
+        uzasadnienie="Własny dojazd samochodem prywatnym zgodnie z wnioskiem – godziny orientacyjne "
+        f"(średnio {SREDNIA_PREDKOSC_KMH} km/h); czas podróży do należności podaje delegowany w rozliczeniu.",
+    )
+    s.add(r)
+    return r
 
 
 def odleglosc_trasy(s: Session, d: Delegacja | None) -> tuple[OdlegloscTrasy | None, str | None]:
@@ -166,7 +238,7 @@ class AgentTransportu(Agent):
             oferty = [
                 p
                 for p in s.scalars(select(Polaczenie))
-                if not p.id_polaczenia.startswith("M-")
+                if not p.id_polaczenia.startswith(("M-", PREFIKS_WLASNY))
                 and nazwa_miejscowosci(p.skad) == nazwa_miejscowosci(skad)
                 and nazwa_miejscowosci(p.dokad) == nazwa_miejscowosci(dokad)
             ]
@@ -201,6 +273,8 @@ class AgentTransportu(Agent):
                         uzasadnienie=powod,
                     )
                 )
+            if nazwa_transportu(d.srodek_transportu) == nazwa_transportu(POJAZD_PRYWATNY):
+                dodaj_wariant_wlasny(s, d, kierunek, skad, dokad, data, deadline, odleglosc)
         s.flush()
         zapisz_odleglosc(s, d, ktx, odleglosc, powod_braku)
         zapisz_koszty(s, d, ktx)
