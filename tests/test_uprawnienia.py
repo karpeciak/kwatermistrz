@@ -151,10 +151,11 @@ def test_uprawnienie_do_swojej_jednostki_nie_dziala_w_innej(klient):
         assert "Obcy Żołnierz" not in klient.get("/app/zolnierze").text
     zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")
     assert klient.get("/app/zolnierze/OBCY/przynaleznosc").status_code == 403
+    # S22IT1S0P2-167: ewidencja przenosi żołnierzy swojej jednostki, ale nie innej
     profil = klient.get("/app/zolnierze/ZOL-003/przynaleznosc")
-    assert profil.status_code == 200 and "Zapisz zmianę jednostki" not in profil.text
-    zmiana = {"id_jednostki": "JW-2", "data_od": "2026-12-10"}
-    assert klient.post("/app/zolnierze/ZOL-003/przynaleznosc", data=zmiana).status_code == 403
+    assert profil.status_code == 200 and "Zapisz zmianę jednostki" in profil.text
+    zmiana = {"id_jednostki": "JW-1001", "data_od": "2026-12-10"}
+    assert klient.post("/app/zolnierze/OBCY/przynaleznosc", data=zmiana).status_code == 403
     # Administrator widzi żołnierzy wszystkich jednostek
     zaloguj_z_csrf(klient, "DEMO-ADMIN")
     assert "Obcy Żołnierz" in klient.get("/app/zolnierze").text
