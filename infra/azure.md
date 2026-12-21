@@ -145,9 +145,11 @@ az containerapp secret list -g kwatermistrz-rg -n kw-api --query "[].name" -o ts
 - **Włączenie warstwy AI agentów** (S22IT1S0P2-198) – zwykła zmienna, nie sekret; `false` wyłącza model
   bez usuwania klucza (agenci wracają do reguł):
   ```powershell
-  az containerapp update -g kwatermistrz-rg -n kw-agenci --set-env-vars WLACZ_AI=true
-  az containerapp update -g kwatermistrz-rg -n kw-api --set-env-vars WLACZ_AI=true
+  az containerapp update -g kwatermistrz-rg -n kw-agenci --set-env-vars WLACZ_AI=true KOSZT_MODELU_ZA_MILION_TOKENOW=0.80
+  az containerapp update -g kwatermistrz-rg -n kw-api --set-env-vars WLACZ_AI=true KOSZT_MODELU_ZA_MILION_TOKENOW=0.80
   ```
+  `KOSZT_MODELU_ZA_MILION_TOKENOW` jest stawką szacunkową dla łącznej liczby tokenów; po zmianie modelu lub
+  cennika trzeba ją zaktualizować, aby panel administratora nie pokazywał kosztu `0`.
   Sprawdzenie: `/health` zwraca `"ai": "włączona"`, a log `kw-agenci` przy starcie – „Warstwa AI: gotowa (model …)”.
 - **Koszty:** `gpt-4.1-mini` kosztuje ułamki centa za zapytanie; budżet `kwatermistrz-ai-budzet` (10 USD) wysyła
   maile. Limit 10 tys. tokenów/min chroni przed nagłym wzrostem – przy błędach `429` można go podnieść

@@ -12,6 +12,8 @@ Zrobione:
   `POST /delegacje/{id}/rozliczenie/akceptacja` – akceptacja albo zastrzeżenia → `Typ.AKCEPTACJA_ROZLICZENIA`.
 - S22IT1S0P2-20: `POST /delegacje/{id}/rozliczenie/dokumenty` przyjmuje dokumenty, odrzuca duplikaty oraz loguje
   odrzucenie.
+- S22IT1S0P2-241: pojazd prywatny – `km_pojazdu_prywatnego` (tam i z powrotem) × 1,15 zł/km w zwrocie przejazdu;
+  pominięte km = odległość trasy z wariantów.
 - S22IT1S0P2-242: czas podróży do należności z godzin wybranych przejazdów – brakujący `faktyczny_wyjazd`/`powrot`
   w `POST /delegacje/{id}/rozliczenie` uzupełnia odjazd przejazdu Tam i przyjazd przejazdu Powrót; `GET` pokazuje
   propozycję i źródło czasu podróży.
@@ -30,6 +32,13 @@ from sqlalchemy.orm import Session
 
 from ..agents.dokumenty_kosztowe import klucz_dokumentu, znajdz_duplikat
 from ..audit import zapisz_operacje
+from ..kilometrowka import (
+    ZRODLO_DELEGOWANY,
+    ZRODLO_TRASA,
+    podroz_pojazdem_prywatnym,
+    propozycja_km,
+    zwrot_kilometrowki,
+)
 from ..messaging import Broker, Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -239,8 +248,9 @@ def zapisz_podroz(
     powrot: datetime,
     posilki: dict[str, int],
     bezplatne_zakwaterowanie: bool,
+    km_pojazdu: tuple[int | None, str | None] = (None, None),
 ) -> Rozliczenie:
-    """Faktyczny czas podróży i zapewnione świadczenia przekazane przez delegowanego."""
+    """Faktyczny czas podróży, zapewnione świadczenia i km pojazdu prywatnego (S22IT1S0P2-241) od delegowanego."""
     rozliczenie = rozliczenie_delegacji(s, d)
     if rozliczenie is None:
         rozliczenie = Rozliczenie(id_delegacji=d.id_delegacji)
@@ -249,8 +259,24 @@ def zapisz_podroz(
     rozliczenie.faktyczny_powrot = powrot
     rozliczenie.zapewnione_posilki = {posilek: liczba for posilek, liczba in posilki.items() if liczba}
     rozliczenie.bezplatne_zakwaterowanie = bezplatne_zakwaterowanie
+    rozliczenie.km_pojazdu_prywatnego, rozliczenie.zrodlo_km_pojazdu = km_pojazdu
     s.flush()
     return rozliczenie
+
+
+def km_pojazdu_prywatnego(s: Session, d: Delegacja, podane: int | None) -> tuple[int | None, str | None]:
+    """S22IT1S0P2-241: km do zwrotu za pojazd prywatny – podane przez delegowanego albo z odległości trasy.
+
+    Bez pojazdu prywatnego zwraca (None, None). Brak km i brak odległości trasy → `ValueError` z komunikatem.
+    """
+    if not podroz_pojazdem_prywatnym(s, d):
+        return None, None
+    propozycja = propozycja_km(s, d)
+    if podane is not None:
+        return podane, ZRODLO_TRASA if podane == propozycja else ZRODLO_DELEGOWANY
+    if propozycja is None:
+        raise ValueError("Podaj liczbę km przejechanych pojazdem prywatnym (tam i z powrotem).")
+    return propozycja, ZRODLO_TRASA
 
 
 async def zlec_wyliczenie(s: Session, broker: Broker, d: Delegacja) -> None:
@@ -312,6 +338,8 @@ class PodrozIn(BaseModel):
     faktyczny_powrot: datetime | None = None
     zapewnione_posilki: dict[Literal["śniadanie", "obiad", "kolacja"], int] = Field(default_factory=dict)
     bezplatne_zakwaterowanie: bool = False
+    # S22IT1S0P2-241: km pojazdem prywatnym tam i z powrotem; pominięte = z odległości trasy
+    km_pojazdu_prywatnego: int | None = Field(None, ge=1, le=10000)
 
     @model_validator(mode="after")
     def sprawdz(self) -> "PodrozIn":
@@ -348,7 +376,11 @@ async def przekaz_dane_rozliczenia(
         raise HTTPException(422, "Brak wybranego przejazdu – podaj faktyczny czas wyjazdu i powrotu.")
     if powrot <= wyjazd:
         raise HTTPException(422, "Powrót musi nastąpić po wyjeździe.")
-    zapisz_podroz(s, d, wyjazd, powrot, posilki, dane.bezplatne_zakwaterowanie)
+    try:
+        km = km_pojazdu_prywatnego(s, d, dane.km_pojazdu_prywatnego)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    zapisz_podroz(s, d, wyjazd, powrot, posilki, dane.bezplatne_zakwaterowanie, km)
     await zlec_wyliczenie(s, broker, d)
     return {"przyjeto": True}
 
@@ -376,6 +408,12 @@ def zestawienie_rozliczenia(
         "zrodlo_czasu_podrozy": zrodlo_czasu_podrozy(czas, rozliczenie.faktyczny_wyjazd, rozliczenie.faktyczny_powrot),
         "zapewnione_posilki": rozliczenie.zapewnione_posilki or {},
         "bezplatne_zakwaterowanie": rozliczenie.bezplatne_zakwaterowanie,
+        "pojazd_prywatny": {  # S22IT1S0P2-241
+            "km": rozliczenie.km_pojazdu_prywatnego,
+            "zrodlo": rozliczenie.zrodlo_km_pojazdu,
+            "propozycja_km": propozycja_km(s, d) if podroz_pojazdem_prywatnym(s, d) else None,
+            "zwrot": zwrot_kilometrowki(rozliczenie.km_pojazdu_prywatnego),
+        },
         "dokumenty": [
             {
                 "rodzaj": dok.rodzaj,

@@ -190,7 +190,8 @@ def dobierz_nocleg(
     obiekty = [
         o
         for o in s.scalars(select(ObiektZakwaterowania).where(ObiektZakwaterowania.miejscowosc == miejscowosc))
-        if terminowy_dojazd(o, maks_min) and o.cena_za_dobe <= LIMIT_NOCLEGOWY
+        # Wycena LiteAPI obowiązuje tylko dla pierwotnego terminu.
+        if o.rodzaj != "LiteAPI" and terminowy_dojazd(o, maks_min) and o.cena_za_dobe <= LIMIT_NOCLEGOWY
     ]
     if dotychczasowy is not None:
         ten_sam = next((o for o in obiekty if o.id_obiektu == dotychczasowy.id_obiektu), None)

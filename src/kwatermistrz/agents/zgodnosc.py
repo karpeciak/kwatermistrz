@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
 from ..db import teraz
+from ..kilometrowka import zwrot_kilometrowki
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -105,6 +106,7 @@ class AgentZgodnosci(Agent):
             r.zapewnione_posilki or {},
             r.bezplatne_zakwaterowanie,
             [(dok.rodzaj, dok.kwota) for dok in dokumenty],
+            zwrot_kilometrowki(r.km_pojazdu_prywatnego),  # S22IT1S0P2-241
         )
 
         kwota_przed = r.kwota_naleznosci

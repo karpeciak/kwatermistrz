@@ -41,6 +41,7 @@ services:
       KLUCZ_API_ZAKWATEROWANIA: ${KLUCZ_API_ZAKWATEROWANIA:-}
       KLUCZ_API_ORGANIZATORA: ${KLUCZ_API_ORGANIZATORA:-}
       KLUCZ_API_PLK: ${KLUCZ_API_PLK:-}
+      KLUCZ_API_LITEAPI: ${KLUCZ_API_LITEAPI:-}
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }

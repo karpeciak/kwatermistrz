@@ -127,17 +127,8 @@
         Potrzebuję zakwaterowania
       </label>
     </div>
-    {% set dt = w.get("dane_transportu") or {} %}
-    <div class="grid" id="dane-pojazdu" {% if w.get("srodek_transportu") != "samochód prywatny" %}hidden{% endif %}>
-      <label>Numer rejestracyjny pojazdu
-        <input name="nr_rejestracyjny" value="{{ dt.get('nr_rejestracyjny') or '' }}"{{ aria("dane_transportu.nr_rejestracyjny") }}>
-        {{ blad("dane_transportu.nr_rejestracyjny") }}
-      </label>
-      <label>Pojemność silnika (cm³)
-        <input name="pojemnosc_silnika" inputmode="numeric" value="{{ dt.get('pojemnosc_silnika') or '' }}"{{ aria("dane_transportu.pojemnosc_silnika") }}>
-        {{ blad("dane_transportu.pojemnosc_silnika") }}
-      </label>
-    </div>
+    {# S22IT1S0P2-241: pojazd prywatny bez danych pojazdu – zwrot według stawki za km #}
+    <p id="dane-pojazdu" {% if w.get("srodek_transportu") != "samochód prywatny" %}hidden{% endif %}><small>Zwrot za przejazd pojazdem prywatnym: 1,15 zł za każdy przejechany km (tam i z powrotem), liczony w rozliczeniu z odległości trasy. Numer rejestracyjny i pojemność silnika nie są potrzebne.</small></p>
   </fieldset>
 
   <p><small>* pole wymagane · wersja robocza zapisuje się automatycznie</small></p>
@@ -180,8 +171,6 @@
     const pojazd = () => {
       const prywatny = pole("srodek_transportu").value === "samochód prywatny";
       document.getElementById("dane-pojazdu").hidden = !prywatny;
-      pole("nr_rejestracyjny").required = prywatny;
-      pole("pojemnosc_silnika").required = prywatny;
     };
     pole("srodek_transportu").addEventListener("change", pojazd);
     pole("data_powrotu").min = pole("data_wyjazdu").value;

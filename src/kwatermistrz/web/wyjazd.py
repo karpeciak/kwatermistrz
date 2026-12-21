@@ -17,8 +17,10 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import hotele, liteapi
 from ..agents.limit_noclegu import (
     katalog_obiektow,
+    miejscowosc_zadania,
     propozycje_w_limicie,
     przelozony,
     wniosek_o_odstepstwo,
@@ -80,6 +82,8 @@ WYNIK_OBIEKT = "obiekt-wybrany"
 WYNIK_ODSTEPSTWO = "odstepstwo-rozpatrzone"
 WYNIK_ODRZUCENIE_NOCLEGOW = "noclegi-odrzucone"
 KOMUNIKATY = {
+    "hotel": "Dodano propozycję hotelu z LiteAPI. Nie dokonano rezerwacji ani płatności.",
+    "hotel-odstepstwo": "Dodano hotel i wysłano wybór do decyzji przełożonego.",
     WYNIK_WYBOR: "Wybór przekazany – system zapisze go i uzupełni dokumentację delegacji.",
     WYNIK_ODRZUCENIE: "Odrzucono zaproponowane warianty – przejazd zostanie uzgodniony indywidualnie.",
     WYNIK_ZMIANA: "Wybór przekazany – system anuluje odwołaną rezerwację, zarezerwuje nowy przejazd "
@@ -550,6 +554,7 @@ def dane_zakwaterowania(s: Session, d: Delegacja) -> dict:
         wybrane=wybrane,
         oczekuje=oczekuje,
         mozna_wybrac=wolne and bool(propozycje),
+        mozna_szukac=wolne and d.potrzeba_zakwaterowania,
         wstrzymana=wstrzymana if wolne else None,
         odstepstwo_dla_wstrzymanej=wolne and wstrzymana is not None and not w_limicie,
         katalog=katalog_obiektow(s, d) if wolne else [],
@@ -829,3 +834,85 @@ async def odpowiedz_na_zmiane_w_podrozy(
         )
     wynik = WYNIK_AKCEPTACJA if akceptacja else WYNIK_ODRZUCENIE_ZMIANY
     return RedirectResponse(f"/app/wnioski/{id_delegacji}/zmiana-w-podrozy?wynik={wynik}", status_code=303)
+
+
+HOTELE = "/wnioski/{id_delegacji}/zakwaterowanie/hotele"
+
+
+def _delegacja_hotelu(s, id_delegacji, uzytkownik):
+    d = delegacja_do_organizacji(s, id_delegacji, uzytkownik)
+    if not dane_zakwaterowania(s, d)["mozna_szukac"]:
+        raise HTTPException(409, "Wyszukiwanie wymaga zatwierdzonej delegacji z noclegiem do wyboru.")
+    return d
+
+
+@router.get(HOTELE, response_class=HTMLResponse)
+def wyszukiwarka_hoteli(
+    id_delegacji: str,
+    request: Request,
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    d = _delegacja_hotelu(s, id_delegacji, uzytkownik)
+    dane = dict(miasto=miejscowosc_zadania(s, d) or "", od=d.data_wyjazdu or "", do=d.data_powrotu or "")
+    return strona(request, s, "hotele.html", uzytkownik, d=d, dane=dane, limit=LIMIT_NOCLEGOWY)
+
+
+@router.post(HOTELE, response_class=HTMLResponse)
+def wyszukaj_hotele(
+    id_delegacji: str,
+    request: Request,
+    miasto: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    d = _delegacja_hotelu(s, id_delegacji, uzytkownik)
+    dane = dict(miasto=miasto.strip(), od=od, do=do)
+    blad = ""
+    wyniki = []
+    try:
+        kryteria = liteapi.Kryteria.model_validate(dane)
+        wyniki = [(o, hotele.podpisz(d, o)) for o in liteapi.szukaj(kryteria)]
+    except ValidationError:
+        blad = "Wpisz miejscowość i obie daty. Wymeldowanie musi nastąpić po zameldowaniu."
+    except liteapi.NiedostepneHotele:
+        blad = "Wyszukiwarka LiteAPI jest niedostępna. Spróbuj ponownie później."
+    return strona(
+        request, s, "hotele.html", uzytkownik, d=d, dane=dane, wyniki=wyniki, blad=blad, limit=LIMIT_NOCLEGOWY
+    )
+
+
+@router.post(HOTELE + "/dodaj", response_class=HTMLResponse)
+async def dodaj_hotel(
+    id_delegacji: str,
+    request: Request,
+    token: str = Form(""),
+    uzasadnienie: str = Form(""),
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    d = _delegacja_hotelu(s, id_delegacji, uzytkownik)
+    try:
+        oferta = hotele.odczytaj(d, token)
+        if oferta.ponad_limit and not uzasadnienie.strip():
+            raise HTTPException(422, "Uzasadnij wybór hotelu ponad limitem.")
+        if oferta.ponad_limit and not przelozony(s, d):
+            raise HTTPException(409, "Brak przełożonego do zatwierdzenia odstępstwa.")
+        z = hotele.dodaj_propozycje(s, d, oferta)
+    except HTTPException as exc:
+        dane = dict(miasto=miejscowosc_zadania(s, d) or "", od=d.data_wyjazdu or "", do=d.data_powrotu or "")
+        odpowiedz = strona(
+            request, s, "hotele.html", uzytkownik, d=d, dane=dane, blad=exc.detail, limit=LIMIT_NOCLEGOWY
+        )
+        odpowiedz.status_code = exc.status_code
+        return odpowiedz
+    wynik = "hotel"
+    if oferta.ponad_limit:
+        dane = {"id_zakwaterowania": z.id_zakwaterowania, "uzasadnienie": uzasadnienie.strip()}
+        s.commit()  # Agent odczytuje propozycję w osobnej sesji.
+        await broker.publikuj(Komunikat(typ=Typ.WYBOR_ZAKWATEROWANIA, id_delegacji=id_delegacji, dane=dane))
+        wynik = "hotel-odstepstwo"
+    return RedirectResponse(f"/app/wnioski/{id_delegacji}/zakwaterowanie?wynik={wynik}", status_code=303)

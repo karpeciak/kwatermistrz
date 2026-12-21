@@ -178,6 +178,9 @@ ktx.decyzja(decyzja_z_ai(regulowa, "Uzasadnij wybór przejazdu w 2 zdaniach.", d
 
 - Warstwę włącza `WLACZ_AI=true` (domyślnie wyłączona); stan widać w `/health` (`"ai"`), a przy starcie agentów
   w logu jest wynik sprawdzenia połączenia.
+- Anonimizacja rozpoznaje dane osobowe po nazwach pól oraz wzorce PESEL i numerów dokumentów w tekście.
+  Imię lub nazwisko wpisane wyłącznie w wolnym tekście nie jest automatycznie rozpoznawane, dlatego takie dane
+  trzeba usunąć albo przekazać w nazwanym polu przed wywołaniem modelu.
 - Model zawsze zwraca JSON z polem `pewnosc`; decyzja modelu trafia do `log_decyzji` jako `Probabilistyczna`
   z wersją modelu. W historii wniosku widać „model AI …” albo „według reguł”.
 - W testach: `ai.ustaw_klienta(KlientTestowy({...}))` z `tests/pomoc_ai.py` (przykłady w `tests/test_warstwa_ai.py`).
@@ -203,6 +206,17 @@ with httpx.Client(
 ```
 
 ### Hotele – LiteAPI (sandbox)
+
+W lokalnym `.env` ustaw `KLUCZ_API_LITEAPI` na klucz sandbox uzyskany od PO.
+Po zmianie konfiguracji odtwórz kontener API. W Azure aplikacja korzysta z sekretu
+przekazywanego pod tą samą nazwą. Testy `tests/test_hotele.py` działają bez klucza i sieci.
+
+Jako delegowany otwórz zatwierdzony wniosek wymagający noclegu, a następnie
+**Zakwaterowanie → Wyszukaj hotel w LiteAPI**. Możesz zmienić miasto i daty.
+Wyszukiwarka sprawdza do 20 hoteli w Polsce dla jednej osoby i wyświetla najtańszą
+wycenę w PLN dla każdego hotelu. Wycena jest ważna przez 15 minut przy dodawaniu.
+Oferta w limicie trafia do propozycji. Przy przekroczeniu limitu wpisz uzasadnienie,
+aby przekazać wybór przełożonemu. W razie awarii ponów wyszukiwanie na tym samym formularzu.
 
 - Adres: `https://api.liteapi.travel/v3.0`, klucz w nagłówku `X-API-Key`. Klucz sandbox (zaczyna się od `sand_`)
   zwraca prawdziwe hotele i przykładowe ceny, ale nic nie rezerwuje i nie pobiera opłat.

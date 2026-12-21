@@ -8,6 +8,9 @@
   <span class="status duzy {{ d.status | klasa_statusu }}">{{ d.status }}</span>
 </div>
 
+{% if mozna_szukac %}
+<p><a href="/app/wnioski/{{ d.id_delegacji }}/zakwaterowanie/hotele">Wyszukaj hotel w LiteAPI</a></p>
+{% endif %}
 {% if komunikat %}
 <p class="{{ 'bledy' if blad else 'komunikat' }}" role="{{ 'alert' if blad else 'status' }}">{{ komunikat }}</p>
 {% endif %}
@@ -22,6 +25,7 @@
         <input type="radio" name="id_zakwaterowania" value="{{ z.id_zakwaterowania }}" required
                {% if zaznaczony == z.id_zakwaterowania %}checked{% endif %}>
         <strong>{{ o.nazwa if o else z.id_obiektu }}</strong>
+        {% if z.oferta_liteapi %}<br><small>{{ z.oferta_liteapi.adres }} · wycena z {{ z.oferta_liteapi.pobrano[:10] }}</small>{% endif %}
       </label>
       {% if o %}<br><small>{{ o.rodzaj }} · {{ o.miejscowosc }}</small>{% endif %}
     </td>
