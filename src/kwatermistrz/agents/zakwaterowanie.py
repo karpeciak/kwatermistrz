@@ -8,7 +8,11 @@ Przebieg:
    - propozycje zapisane jako `Zakwaterowanie` ze statusem `StatusRezerwacji.PROPOZYCJA` (koszt, czas dojazdu),
    - brak obiektu w limicie z terminowym dojazdem (2a): warianty z terminowym dojazdem ponad limitem,
      z `wymaga_odstepstwa=True` – wybór takiego wariantu trafia do przełożonego,
-   - decyzja w logu (`TYP_DECYZJI`).
+   - decyzja w logu (`TYP_DECYZJI`),
+   - S22IT1S0P2-208 (210): obiekt wskazany przez reguły ma `rekomendowany=True` i uzasadnienie; warianty ponad
+     limitem – uzasadnienie odstępstwa wyliczone przez reguły (przekroczenie, koszt, dojazd). Po zatwierdzeniu
+     transakcji model AI pisze krótkie uzasadnienie rekomendacji (`rekomendacje_ai.uzasadnij`); obiekt, koszt
+     i zgodność z limitem pozostają z reguł, odstępstwo zawsze rozstrzyga przełożony.
 2. Delegowany wybiera obiekt (`/app/wnioski/{id}/zakwaterowanie` albo `api/organizacja.py`) → `wybor.zakwaterowanie`
    → `zapisz_wybor` (S22IT1S0P2-99, `agents/rezerwacja.py`).
 3. S22IT1S0P2-40: wybór obiektu z katalogu z kontrolą limitu i decyzja przełożonego o odstępstwie
@@ -25,6 +29,7 @@ from sqlalchemy.orm import Session
 from ..audit import Decyzja
 from ..messaging import Komunikat, Typ
 from ..models import Delegacja, ObiektZakwaterowania, Przedsiewziecie, StatusRezerwacji, Zakwaterowanie
+from ..rekomendacje_ai import INSTRUKCJA_NOCLEGU, uzasadnij
 from ..stawki import LIMIT_NOCLEGOWY
 from .base import Agent, Kontekst, pobierz_delegacje
 
@@ -50,6 +55,69 @@ def terminowy_dojazd(obiekt: ObiektZakwaterowania, maks_min: int) -> bool:
 def kolejnosc(obiekt: ObiektZakwaterowania) -> tuple:
     """Obiekty wojskowe pierwsze, potem tańsze, potem bliższe."""
     return (obiekt.rodzaj != "Wojskowy", obiekt.cena_za_dobe, obiekt.czas_dojazdu_min or 0)
+
+
+MAKS_ALTERNATYW_DLA_AI = 4
+
+
+def _zl(kwota) -> str:
+    """Kwota w zapisie polskim, jak na ekranie (filtr `kwota`): 340,00 zł."""
+    return f"{kwota:.2f}".replace(".", ",") + " zł"
+
+
+def uzasadnienie_rekomendacji(obiekt: ObiektZakwaterowania, maks_min: int) -> str:
+    """Uzasadnienie regułowe obiektu rekomendowanego w limicie (S22IT1S0P2-208)."""
+    pierwszenstwo = "obiekt wojskowy ma pierwszeństwo" if obiekt.rodzaj == "Wojskowy" else "najtańszy obiekt w limicie"
+    return (
+        f"Rekomendacja: {pierwszenstwo}; {_zl(obiekt.cena_za_dobe)} za dobę w limicie {_zl(LIMIT_NOCLEGOWY)}, "
+        f"dojazd {obiekt.czas_dojazdu_min} min (wymagane ≤ {maks_min} min)."
+    )
+
+
+def uzasadnienie_odstepstwa(obiekt: ObiektZakwaterowania, noce: int) -> str:
+    """Uzasadnienie odstępstwa wyliczone przez reguły – kwoty nigdy nie pochodzą od modelu (2a)."""
+    roznica = obiekt.cena_za_dobe - LIMIT_NOCLEGOWY
+    return (
+        f"Odstępstwo: {_zl(obiekt.cena_za_dobe)} za dobę przekracza limit {_zl(LIMIT_NOCLEGOWY)} "
+        f"o {_zl(roznica)} (łącznie {_zl(roznica * noce)} za pobyt); w limicie brak obiektu z terminowym "
+        f"dojazdem, ten zapewnia dojazd w {obiekt.czas_dojazdu_min} min. Wybór wymaga decyzji przełożonego."
+    )
+
+
+def _obiekt_dla_ai(o: ObiektZakwaterowania, noce: int) -> dict:
+    return {
+        "nazwa": o.nazwa,
+        "rodzaj": o.rodzaj,
+        "cena_za_dobe_zl": f"{o.cena_za_dobe:.2f}",
+        "koszt_pobytu_zl": f"{o.cena_za_dobe * noce:.2f}",
+        "czas_dojazdu_min": o.czas_dojazdu_min,
+        "ponad_limit": o.cena_za_dobe > LIMIT_NOCLEGOWY,
+    }
+
+
+def dane_dla_ai(obiekty: list[ObiektZakwaterowania], noce: int, maks_min: int, wymaga_odstepstwa: bool) -> dict:
+    """Dane do uzasadnienia przez model – obiekty i liczby z reguł, bez danych osobowych."""
+    return {
+        "limit_noclegowy_zl": f"{LIMIT_NOCLEGOWY:.2f}",
+        "maks_czas_dojazdu_min": maks_min,
+        "liczba_nocy": noce,
+        "wymaga_odstepstwa": wymaga_odstepstwa,
+        "rekomendowany": _obiekt_dla_ai(obiekty[0], noce),
+        "alternatywy": [_obiekt_dla_ai(o, noce) for o in obiekty[1 : MAKS_ALTERNATYW_DLA_AI + 1]],
+    }
+
+
+def zapis_uzasadnienia(id_zakwaterowania: int):
+    """Uzasadnienie modelu trafia do obiektu, jeśli ten nadal jest rekomendowaną propozycją."""
+
+    def zapisz(s: Session, tekst: str) -> None:
+        z = s.get(Zakwaterowanie, id_zakwaterowania)
+        if z is None or not z.rekomendowany or z.status != StatusRezerwacji.PROPOZYCJA:
+            return
+        # przy odstępstwie wyliczenie przekroczenia z reguł zostaje pod tekstem modelu
+        z.uzasadnienie = f"{tekst}\n{z.uzasadnienie}" if z.wymaga_odstepstwa and z.uzasadnienie else tekst
+
+    return zapisz
 
 
 class AgentZakwaterowania(Agent):
@@ -92,8 +160,11 @@ class AgentZakwaterowania(Agent):
         w_limicie = [o for o in terminowe if o.cena_za_dobe <= LIMIT_NOCLEGOWY]
         warunki = f"{miejscowosc}, wolne miejsca, dojazd ≤ {maks_min} min"
 
+        noce = max(1, (d.data_powrotu - d.data_wyjazdu).days)
         if w_limicie:
-            self._zapisz(s, d, w_limicie, wymaga_odstepstwa=False)
+            zapisane = self._zapisz(s, d, w_limicie, wymaga_odstepstwa=False)
+            zapisane[0].rekomendowany = True
+            zapisane[0].uzasadnienie = uzasadnienie_rekomendacji(w_limicie[0], maks_min)
             ktx.opis = f"Przygotowano {len(w_limicie)} propozycji zakwaterowania w limicie ({warunki})"
             if all(o.rodzaj != "Wojskowy" for o in w_limicie):  # S22IT1S0P2-15 (130): same obiekty cywilne
                 from .zakwaterowanie_alternatywne import komunikat_brak_wojskowych
@@ -101,33 +172,48 @@ class AgentZakwaterowania(Agent):
                 ktx.opis += "; " + komunikat_brak_wojskowych(miejscowosc).lower()
                 tresc = f"Delegacja {d.id_delegacji}: {komunikat_brak_wojskowych(miejscowosc)}"
                 ktx.wyslij(Typ.POWIADOMIENIE, {"do": d.id_zolnierza, "tresc": tresc})
-            ktx.decyzja(
-                Decyzja(
-                    typ=TYP_DECYZJI,
-                    wybrany_wariant=w_limicie[0].nazwa,
-                    uzasadnienie=f"Obiekty w limicie {LIMIT_NOCLEGOWY} zł za dobę ({warunki}); "
-                    "pierwszeństwo obiektów wojskowych, potem niższa cena",
-                    liczba_wariantow=len(w_limicie),
-                )
+            rekomendacja = Decyzja(
+                typ=TYP_DECYZJI,
+                wybrany_wariant=w_limicie[0].nazwa,
+                uzasadnienie=f"Obiekty w limicie {LIMIT_NOCLEGOWY} zł za dobę ({warunki}); "
+                "pierwszeństwo obiektów wojskowych, potem niższa cena",
+                liczba_wariantow=len(w_limicie),
+            )
+            ktx.decyzja(rekomendacja)
+            uzasadnij(
+                ktx,
+                rekomendacja,
+                INSTRUKCJA_NOCLEGU,
+                dane_dla_ai(w_limicie, noce, maks_min, wymaga_odstepstwa=False),
+                zapis_uzasadnienia(zapisane[0].id_zakwaterowania),
             )
             return
 
         # Scenariusz 2a: nic w limicie – warianty ponad limitem, ale z terminowym dojazdem
         if terminowe:
-            self._zapisz(s, d, terminowe, wymaga_odstepstwa=True)
+            zapisane = self._zapisz(s, d, terminowe, wymaga_odstepstwa=True)
+            for z, o in zip(zapisane, terminowe, strict=True):
+                z.uzasadnienie = uzasadnienie_odstepstwa(o, noce)
+            zapisane[0].rekomendowany = True
             opis = (
                 f"Brak obiektu w limicie {LIMIT_NOCLEGOWY} zł z terminowym dojazdem – "
                 f"{len(terminowe)} wariantów wymaga odstępstwa ({warunki})"
             )
             ktx.ostrzezenie(opis)
-            ktx.decyzja(
-                Decyzja(
-                    typ=TYP_DECYZJI,
-                    wybrany_wariant=terminowe[0].nazwa,
-                    uzasadnienie=opis,
-                    liczba_wariantow=len(terminowe),
-                    decyzja_finansowa=True,
-                )
+            rekomendacja = Decyzja(
+                typ=TYP_DECYZJI,
+                wybrany_wariant=terminowe[0].nazwa,
+                uzasadnienie=opis,
+                liczba_wariantow=len(terminowe),
+                decyzja_finansowa=True,  # odstępstwo od limitu zawsze wymaga decyzji człowieka
+            )
+            ktx.decyzja(rekomendacja)
+            uzasadnij(
+                ktx,
+                rekomendacja,
+                INSTRUKCJA_NOCLEGU,
+                dane_dla_ai(terminowe, noce, maks_min, wymaga_odstepstwa=True),
+                zapis_uzasadnienia(zapisane[0].id_zakwaterowania),
             )
             ktx.wyslij(
                 Typ.POWIADOMIENIE,
@@ -141,10 +227,13 @@ class AgentZakwaterowania(Agent):
         ktx.wyslij(Typ.POWIADOMIENIE, {"do": d.id_zatwierdzajacego or d.id_zolnierza, "tresc": opis})
 
     @staticmethod
-    def _zapisz(s: Session, d: Delegacja, obiekty: list[ObiektZakwaterowania], wymaga_odstepstwa: bool) -> None:
+    def _zapisz(
+        s: Session, d: Delegacja, obiekty: list[ObiektZakwaterowania], wymaga_odstepstwa: bool
+    ) -> list[Zakwaterowanie]:
         noce = max(1, (d.data_powrotu - d.data_wyjazdu).days)
+        zapisane = []
         for o in obiekty:
-            s.add(
+            zapisane.append(
                 Zakwaterowanie(
                     id_delegacji=d.id_delegacji,
                     id_obiektu=o.id_obiektu,
@@ -157,6 +246,9 @@ class AgentZakwaterowania(Agent):
                     wymaga_odstepstwa=wymaga_odstepstwa,
                 )
             )
+        s.add_all(zapisane)
+        s.flush()  # identyfikatory dla zapisu uzasadnienia modelu po transakcji
+        return zapisane
 
     def zapisz_wybor(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
         # S22IT1S0P2-99: rezerwacja wybranego obiektu – logika w agents/rezerwacja.py

@@ -33,6 +33,8 @@ class Kontekst:
     opis: str = ""
     decyzje: list[Decyzja] = field(default_factory=list)
     do_wyslania: list[Komunikat] = field(default_factory=list)
+    # S22IT1S0P2-208: kroki po zatwierdzeniu transakcji (np. uzasadnienie od modelu AI) – bez blokad w bazie
+    po_transakcji: list[Callable[[], None]] = field(default_factory=list)
 
     def ostrzezenie(self, opis: str) -> None:
         self.wynik = "Ostrzeżenie"
@@ -40,6 +42,10 @@ class Kontekst:
 
     def decyzja(self, d: Decyzja) -> None:
         self.decyzje.append(d)
+
+    def po_zatwierdzeniu(self, krok: Callable[[], None]) -> None:
+        """Krok wykonywany w osobnym wątku po zatwierdzeniu transakcji, przed zapisem logu decyzji."""
+        self.po_transakcji.append(krok)
 
     def wyslij(self, typ: str, dane: dict | None = None) -> None:
         """Komunikaty są wysyłane dopiero po zatwierdzeniu transakcji."""
@@ -105,14 +111,21 @@ class Agent(ABC):
             ktx.wynik, ktx.opis = "Błąd", str(e)
             ktx.decyzje.clear()
             ktx.do_wyslania.clear()
+            ktx.po_transakcji.clear()
         except Exception as e:
             log.exception("%s: błąd przy obsłudze %s", self.nazwa, k.typ)
             ktx.wynik, ktx.opis = "Błąd", f"{type(e).__name__}: {e}"
             ktx.decyzje.clear()
             ktx.do_wyslania.clear()
+            ktx.po_transakcji.clear()
             if k.proba < settings.max_prob:
                 ponowienie = replace(k, proba=k.proba + 1)
                 ktx.opis += f" – ponowienie (próba {ponowienie.proba})"
+        for krok in ktx.po_transakcji:
+            try:
+                await asyncio.to_thread(krok)
+            except Exception:  # dane operacji są już zatwierdzone – krok dodatkowy nie może ich cofnąć
+                log.exception("%s: błąd kroku po zatwierdzeniu %s", self.nazwa, k.typ)
         czas_ms = int((time.perf_counter() - start) * 1000)
 
         with sesja() as s:
