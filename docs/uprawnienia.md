@@ -34,7 +34,7 @@ Uprawnienia mają dwa źródła:
 | Żołnierze: lista | swoja jednostka | – | – | – | wszystkie jednostki | – |
 | Żołnierze: rejestracja | – | – | – | – | – | swoja jednostka |
 | Przynależność: podgląd | własna | bezpośredni podwładni | – | – | – | swoja jednostka |
-| Przynależność: zmiana jednostki | – | bezpośredni podwładni | – | – | – | – |
+| Przynależność: zmiana jednostki⁴ | – | – | – | – | – | swoja jednostka |
 | Role: nadanie i odebranie | – | – | – | – | tak, oprócz własnej | – |
 | Dziennik zdarzeń bezpieczeństwa | – | – | – | – | tak | – |
 | Dokumentacja API | – | – | – | – | tak | – |
@@ -45,7 +45,10 @@ Uprawnienia mają dwa źródła:
 ¹ Osoba dyżurna to `jednostka.id_dyzurnego` (S22IT1S0P2-34), a nie rola systemowa. Dziś dostaje powiadomienie
 o przekazanej sprawie, a ekranu do odpowiedzi jeszcze nie ma.<br>
 ² Osobna historyjka – na razie konta zakłada polecenie `kwatermistrz-konta startowe`.<br>
-³ Na razie bez ekranu: hasło resetuje polecenie `kwatermistrz-konta reset LOGIN`, a wyłączenia konta jeszcze w nim nie ma.
+³ Na razie bez ekranu: hasło resetuje polecenie `kwatermistrz-konta reset LOGIN`, a wyłączenia konta jeszcze w nim nie ma.<br>
+⁴ S22IT1S0P2-167 (decyzja PO): przeniesienie to czynność kadrowa – wykonuje je ewidencja osobowa jednostki, z której
+żołnierz odchodzi. Bezpośredni przełożony nie zmienia już jednostki (było rozwiązanie tymczasowe z S22IT1S0P2-9).
+W historii przypisań zapisuje się operator zmiany.
 
 ## Odmowa dostępu
 

@@ -42,6 +42,7 @@ class Operacja(StrEnum):
     ZOLNIERZE_REJESTRACJA = "zolnierze.rejestracja"
     ZOLNIERZE_WSZYSTKIE_JEDNOSTKI = "zolnierze.wszystkie_jednostki"
     PRZYNALEZNOSC_PODGLAD = "przynaleznosc.podglad"
+    PRZYNALEZNOSC_ZMIANA = "przynaleznosc.zmiana"  # S22IT1S0P2-167: przeniesienie do innej jednostki
     ROZLICZENIA_PRZEKAZANE = "rozliczenia.przekazane"
     ROLE_NADAWANIE = "role.nadawanie"
     DOKUMENTACJA_API = "api.dokumentacja"
@@ -64,6 +65,9 @@ UPRAWNIENIA: dict[str, dict[Operacja, Zakres]] = {
     Rola.EWIDENCJA_OSOBOWA: {
         Operacja.ZOLNIERZE_REJESTRACJA: Zakres.SWOJA_JEDNOSTKA,
         Operacja.PRZYNALEZNOSC_PODGLAD: Zakres.SWOJA_JEDNOSTKA,
+        # S22IT1S0P2-167 (decyzja PO): przeniesienie to czynność kadrowa – ewidencja jednostki, z której żołnierz
+        # odchodzi. Bezpośredni przełożony nie zmienia już jednostki (rozwiązanie tymczasowe z S22IT1S0P2-9).
+        Operacja.PRZYNALEZNOSC_ZMIANA: Zakres.SWOJA_JEDNOSTKA,
     },
     Rola.KSIEGOWY: {
         Operacja.LIMITY_PODGLAD: Zakres.SWOJA_JEDNOSTKA,

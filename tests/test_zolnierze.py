@@ -47,9 +47,9 @@ def test_rejestracja_zachowuje_historie_po_pierwszym_przeniesieniu(monkeypatch):
 
         s.add(Jednostka(id_jednostki=nowa_jednostka, nazwa="Jednostka testowa", miejscowosc="Kraków"))
         s.flush()
-        przelozony = s.get(Zolnierz, "ZOL-001")
-        assert przelozony is not None
-        zmien_jednostke(s, id_zolnierza, nowa_jednostka, dzien_przeniesienia, operator=przelozony)
+        ewidencja = s.get(Zolnierz, "DEMO-EWIDENCJA")  # S22IT1S0P2-167: przenosi ewidencja osobowa
+        assert ewidencja is not None
+        zmien_jednostke(s, id_zolnierza, nowa_jednostka, dzien_przeniesienia, operator=ewidencja)
 
     with sesja() as s:
         przed = jednostka_na_dzien(s, id_zolnierza, dzien_przed_przeniesieniem)

@@ -63,16 +63,23 @@ def jednostka_na_dzien(s: Session, id_zolnierza: str, dzien: date) -> Jednostka 
     return None
 
 
+def moze_zmienic_jednostke(operator: Zolnierz, zolnierz: Zolnierz) -> bool:
+    """S22IT1S0P2-167: zmianę jednostki wykonuje ewidencja osobowa jednostki, z której żołnierz odchodzi."""
+    return moze_w_jednostce(operator, Operacja.PRZYNALEZNOSC_ZMIANA, zolnierz.id_jednostki)
+
+
 def dostep_do_przynaleznosci(s: Session, id_zolnierza: str, operator: Zolnierz, *, zapis: bool = False) -> Zolnierz:
     zolnierz = s.get(Zolnierz, id_zolnierza)
     if zolnierz is None:
         raise HTTPException(404, f"Nie znaleziono żołnierza {id_zolnierza}")
-    dozwolone = jest_przelozonym(operator, zolnierz) or (
-        not zapis
-        and (
-            zolnierz.id_zolnierza == operator.id_zolnierza
-            or moze_w_jednostce(operator, Operacja.PRZYNALEZNOSC_PODGLAD, zolnierz.id_jednostki)
-        )
+    if zapis:
+        if not moze_zmienic_jednostke(operator, zolnierz):
+            raise OdmowaDostepu(403, "Jednostkę zmienia ewidencja osobowa jednostki, z której żołnierz odchodzi")
+        return zolnierz
+    dozwolone = (
+        jest_przelozonym(operator, zolnierz)
+        or zolnierz.id_zolnierza == operator.id_zolnierza
+        or moze_w_jednostce(operator, Operacja.PRZYNALEZNOSC_PODGLAD, zolnierz.id_jednostki)
     )
     if not dozwolone:
         raise OdmowaDostepu(403, "Brak uprawnień do profilu przynależności")

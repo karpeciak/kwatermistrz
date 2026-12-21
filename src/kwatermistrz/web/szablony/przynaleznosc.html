@@ -25,6 +25,7 @@
 {% if moze_zmieniac %}
 <article>
   <h3>Zmień jednostkę</h3>
+  <p><small>Przeniesienie wykonuje ewidencja osobowa jednostki, z której żołnierz odchodzi. Zmiana zapisze się w historii przypisań razem z Twoim nazwiskiem.</small></p>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="id_jednostki">Nowa jednostka
@@ -51,7 +52,7 @@
   {% if historia %}
   <div class="overflow-auto">
     <table>
-      <thead><tr><th>Jednostka</th><th>Od</th><th>Do</th><th>Powód</th></tr></thead>
+      <thead><tr><th>Jednostka</th><th>Od</th><th>Do</th><th>Powód</th><th>Zmienił</th></tr></thead>
       <tbody>
       {% for wpis in historia %}
         <tr>
@@ -59,6 +60,7 @@
           <td>{{ wpis.data_od }}</td>
           <td>{{ wpis.data_do or "obecnie" }}</td>
           <td>{{ wpis.powod or "-" }}</td>
+          <td>{% if wpis.id_operatora %}{{ operatorzy.get(wpis.id_operatora, wpis.id_operatora) }}{% else %}-{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

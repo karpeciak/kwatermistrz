@@ -63,7 +63,7 @@ def test_wybor_jednostki_rozroznia_wczesniejsze_wpisy_o_tej_samej_nazwie():
             s.add(Jednostka(id_jednostki=identyfikator, nazwa="Pułk Duplikat", miejscowosc="Kraków"))
 
     with TestClient(app, follow_redirects=False) as klient:
-        zaloguj_z_csrf(klient, "ZOL-001")
+        zaloguj_z_csrf(klient, "DEMO-EWIDENCJA")  # S22IT1S0P2-167: formularz zmiany ma ewidencja osobowa
         strona = klient.get("/app/zolnierze/ZOL-003/przynaleznosc")
         assert strona.status_code == 200
         for identyfikator in ("JW-A1", "JW-B1"):
