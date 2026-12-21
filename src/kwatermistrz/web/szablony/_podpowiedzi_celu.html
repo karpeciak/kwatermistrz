@@ -1,0 +1,17 @@
+{% if blad %}
+<p class="blad">{{ blad }} Możesz kontynuować z własnym opisem.</p>
+{% elif podpowiedzi %}
+<p><strong>Proponowane opisy celu</strong></p>
+<ul>
+  {% for podpowiedz in podpowiedzi %}
+  <li>
+    <button type="button" class="podpowiedz-celu secondary outline" data-podpowiedz="{{ podpowiedz }}">
+      {{ podpowiedz }}
+    </button>
+  </li>
+  {% endfor %}
+</ul>
+<small>Wybór podpowiedzi tylko uzupełni pole celu. Przed przejściem dalej możesz ją edytować.</small>
+{% else %}
+<p>{{ komunikat }} Możesz kontynuować z własnym opisem.</p>
+{% endif %}

@@ -61,6 +61,8 @@ OCHRONA_PRZED_PROMPT_INJECTION = (
 
 _PESEL = re.compile(r"(?<!\d)\d{11}(?!\d)")
 _NUMER_DOKUMENTU = re.compile(r"(?<![A-Z0-9])[A-Z]{2,3}\s?\d{6,7}(?![A-Z0-9])", re.IGNORECASE)
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.IGNORECASE)
+_TELEFON = re.compile(r"(?<!\d)(?:\+?48[\s-]?)?(?:\d[\s-]?){8}\d(?!\d)")
 _POLA_OSOBY = {"imie", "nazwisko", "imie_nazwisko", "nazwa_osoby"}
 _POLA_KONTAKTOWE = {"email", "e_mail", "telefon", "numer_telefonu"}
 
@@ -241,7 +243,9 @@ def _rodzaj_pola_osobowego(nazwa: str) -> str | None:
 
 def _anonimizuj_tekst(tekst: str) -> str:
     tekst = _PESEL.sub(lambda m: _pseudonim("PESEL", m.group()), tekst)
-    return _NUMER_DOKUMENTU.sub(lambda m: _pseudonim("DOKUMENT", m.group()), tekst)
+    tekst = _NUMER_DOKUMENTU.sub(lambda m: _pseudonim("DOKUMENT", m.group()), tekst)
+    tekst = _EMAIL.sub(lambda m: _pseudonim("KONTAKT", m.group()), tekst)
+    return _TELEFON.sub(lambda m: _pseudonim("KONTAKT", m.group()), tekst)
 
 
 def anonimizuj_dane(dane: Any, nazwa_pola: str = "") -> Any:
@@ -308,6 +312,19 @@ def _zapytaj(klient: KlientModelu, instrukcja: str, dane: dict[str, Any], max_to
         raise
     _zakoncz_wywolanie(id_uzycia, odpowiedz=odpowiedz)
     return odpowiedz
+
+
+def zapytaj_model(instrukcja: str, dane: dict[str, Any], max_tokens: int = 300) -> OdpowiedzModelu | None:
+    """Wspólne wywołanie modelu z anonimizacją, limitem dobowym i rejestrem użycia.
+
+    `None` oznacza wyłączoną lub niekompletnie skonfigurowaną warstwę. Błędy
+    dostawcy są zwracane jako `BladModelu`, bez treści promptu i odpowiedzi.
+    """
+    try:
+        klient = klient_modelu()
+    except ImportError:
+        raise BladModelu("brak pakietu openai") from None
+    return _zapytaj(klient, instrukcja, dane, max_tokens) if klient is not None else None
 
 
 def _nie_zmieniono_wyniku_regul(wynik: Decyzja, regulowa: Decyzja) -> None:
