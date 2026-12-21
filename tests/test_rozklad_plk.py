@@ -336,7 +336,7 @@ def test_delegowany_dodaje_polaczenie_jako_wariant_ze_zrodlem_plk(atrapa):
         assert (p.numer_kursu, p.data_przejazdu, p.koszt, p.srodek_transportu) == (
             "R 38100",
             DZIEN,
-            Decimal("69.30"),  # S22IT1S0P2-240: 231 km × 0,30 zł/km (kolej regionalna), bez ceny od dodającego
+            Decimal("69.90"),  # 233 km z tabeli odległości miast × 0,30 zł/km (kolej regionalna)
             "kolej",
         )
         assert "Rozkład PKP PLK" in p.powod_zmiany and "Dodał: ZOL-003" in p.powod_zmiany
@@ -580,7 +580,7 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
     )
     assert odp.status_code == 303 and "/podroz?oferta=M-" in odp.headers["location"]
     with sesja() as s:
-        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")).koszt == Decimal("69.30")
+        assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")).koszt == Decimal("69.90")
 
 
 def test_ekran_bez_pola_ceny_i_blad_punktualnosci_pokazuje_wyniki(klient, atrapa):

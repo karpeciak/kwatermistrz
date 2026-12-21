@@ -84,8 +84,8 @@ def test_warianty_obu_kierunkow_i_audyt(broker):
         assert all(wpis.rodzaj_decyzji == "Regułowa" and wpis.wymaga_zatwierdzenia for wpis in rekomendacje)
         # S22IT1S0P2-239: odległość trasy przy każdym wariancie, decyzja bez wymogu zatwierdzenia
         (odleglosc,) = [wpis for wpis in logs if wpis.typ_decyzji == "Wyznaczenie odległości trasy"]
-        assert odleglosc.wybrany_wariant == "185 km w linii prostej" and not odleglosc.wymaga_zatwierdzenia
-        assert all(r.odleglosc_km in (231, 240) for r in rows)
+        assert odleglosc.wybrany_wariant == "233 km z tabeli odległości miast" and not odleglosc.wymaga_zatwierdzenia
+        assert all(r.odleglosc_km == 233 for r in rows)  # Warszawa – Toruń z tabeli odległości miast
     assert Typ.WYNIK_TRANSPORTU not in broker.typy()
 
 

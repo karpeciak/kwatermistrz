@@ -35,6 +35,9 @@ from kwatermistrz.models import (
     StatusRezerwacji,
 )
 
+# Szacunek z usługi mapowej – bez tabeli odległości miast (migracja 0017)
+pytestmark = pytest.mark.usefixtures("bez_tabeli_odleglosci")
+
 ID = "DEL-ROZ-241"
 CZAS = {"faktyczny_wyjazd": "2026-12-07T06:00", "faktyczny_powrot": "2026-12-11T19:00"}
 

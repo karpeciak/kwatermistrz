@@ -26,6 +26,9 @@ from kwatermistrz.config import settings
 from kwatermistrz.db import sesja
 from kwatermistrz.models import LogDecyzji, LogOperacji, Przejazd, Zolnierz
 
+# Szacunek z usługi mapowej – bez tabeli odległości miast (migracja 0017)
+pytestmark = pytest.mark.usefixtures("bez_tabeli_odleglosci")
+
 WARSZAWA, TORUN = (52.2297, 21.0122), (53.0138, 18.5984)
 
 
