@@ -52,7 +52,6 @@ def szukaj_miejscowosci(tekst: str) -> list[dict]:
                 ("q", tekst),
                 ("countrycode", "PL"),
                 ("limit", 8),
-                ("lang", "pl"),
                 ("layer", "city"),
                 ("layer", "locality"),
             ]
@@ -127,7 +126,6 @@ def wspolrzedne_miejscowosci(nazwa: str) -> tuple[float, float]:
                 ("q", tekst),
                 ("countrycode", "PL"),
                 ("limit", 5),
-                ("lang", "pl"),
                 ("layer", "city"),
                 ("layer", "locality"),
             ]

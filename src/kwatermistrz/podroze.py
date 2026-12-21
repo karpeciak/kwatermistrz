@@ -69,6 +69,13 @@ def zgodny_transport(d: Delegacja, srodek: str) -> bool:
     return not preferencja(d) or nazwa_transportu(srodek) == preferencja(d)
 
 
+# S22IT1S0P2-245: punktualność i ocena bezpieczeństwa to szacunek systemu – ekran pokazuje je tylko do odczytu.
+# Rozkład PKP PLK ich nie podaje; formularze nie pozwalają ich zmieniać (wcześniej -27 i -229 miały pola edytowalne).
+DOMYSLNA_PUNKTUALNOSC = Decimal("85")
+DOMYSLNA_OCENA_BEZPIECZENSTWA = 5
+POLA_OCENY_SYSTEMU = ("punktualnosc", "ocena_bezpieczenstwa")
+
+
 class WariantPodrozyIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -80,8 +87,8 @@ class WariantPodrozyIn(BaseModel):
     czas_min: int = Field(gt=0, le=2880)
     koszt: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
     liczba_przesiadek: int = Field(ge=0, le=20)
-    punktualnosc: Decimal = Field(ge=0, le=100)
-    ocena_bezpieczenstwa: int = Field(ge=1, le=5)
+    punktualnosc: Decimal = Field(DOMYSLNA_PUNKTUALNOSC, ge=0, le=100)
+    ocena_bezpieczenstwa: int = Field(DOMYSLNA_OCENA_BEZPIECZENSTWA, ge=1, le=5)
     zrodlo: str = Field(min_length=3, max_length=1000)
 
     @model_validator(mode="after")

@@ -223,3 +223,18 @@ def test_ekran_przejazdu_delegowanego_pokazuje_koszt_na_osobe(klient, monkeypatc
     assert klient.post(f"/delegacje/{ident}/odleglosc", json={"km": 200}).status_code == 200
     zaloguj_z_csrf(klient, "ZOL-003")
     assert "80,00 zł" in klient.get(f"/app/wnioski/{ident}/przejazd").text
+
+
+def test_komunikat_mowi_dlaczego_nie_mozna_zaznaczyc_przejazdu(klient):
+    """S22IT1S0P2-245: wybór blokuje rola i status wniosku, nie koszt – ekran to wyjaśnia."""
+    ident = zatwierdzona_delegacja(klient.broker)
+    zaloguj_z_csrf(klient, "ZOL-001")
+    assert "Oczekiwanie na wybór" not in klient.get(f"/app/wnioski/{ident}/podroz").text  # osoba akceptująca
+    zaloguj_z_csrf(klient, "ZOL-003")
+    strona = klient.get(f"/app/wnioski/{ident}/podroz").text
+    assert "Warianty na tym ekranie zaznacza osoba akceptująca" in strona
+    with sesja() as s:
+        s.get(Delegacja, ident).status = "złożony"
+    zaloguj_z_csrf(klient, "ZOL-001")
+    strona = klient.get(f"/app/wnioski/{ident}/podroz").text
+    assert "Wniosek ma status „złożony”" in strona and "po zatwierdzeniu wniosku" in strona

@@ -574,8 +574,6 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
             "dokad": "Toruń",
             "data": "2026-12-07",
             "id_kursu": "2026-102",
-            "punktualnosc": "85",
-            "ocena_bezpieczenstwa": "5",
         },
     )
     assert odp.status_code == 303 and "/podroz?oferta=M-" in odp.headers["location"]
@@ -583,12 +581,14 @@ def test_ekran_wyszukania_i_dodania_polaczenia(klient, atrapa):
         assert s.scalar(select(Przejazd).where(Przejazd.numer_kursu == "R 38100")).koszt == Decimal("69.90")
 
 
-def test_ekran_bez_pola_ceny_i_blad_punktualnosci_pokazuje_wyniki(klient, atrapa):
-    """S22IT1S0P2-240: delegowany nie podaje ceny biletu – koszt wylicza system z km i stawki."""
+def test_ekran_bez_pola_ceny_i_ocen_wartosci_systemu_tylko_do_odczytu(klient, atrapa):
+    """S22IT1S0P2-240: bez ceny biletu. S22IT1S0P2-245: punktualność i ocena bezpieczeństwa tylko do odczytu."""
     ident = zatwierdzona_delegacja(klient.broker)
     zaloguj_z_csrf(klient, "ZOL-003")
     strona = klient.get(f"/app/wnioski/{ident}/podroz/kolej", params={"kierunek": "Tam", "szukaj": "1"}).text
     assert 'name="koszt"' not in strona and "Koszt wyliczy system z odległości trasy" in strona
+    assert 'name="punktualnosc"' not in strona and 'name="ocena_bezpieczenstwa"' not in strona
+    assert "Punktualność 85% · ocena bezpieczeństwa 5/5 – szacunek systemu" in strona
     odp = klient.post(
         f"/app/wnioski/{ident}/podroz/kolej",
         data={
@@ -599,10 +599,27 @@ def test_ekran_bez_pola_ceny_i_blad_punktualnosci_pokazuje_wyniki(klient, atrapa
             "dokad": "Toruń",
             "data": "2026-12-07",
             "id_kursu": "2026-102",
-            "punktualnosc": "150",
+            "punktualnosc": "150",  # podrobione pole formularza – ignorowane
+            "ocena_bezpieczenstwa": "1",
         },
     )
-    assert odp.status_code == 422 and "punktualność (0–100%)" in odp.text and "IC 5310" in odp.text
+    assert odp.status_code == 303
+    with sesja() as s:
+        pol = s.get(Polaczenie, odp.headers["location"].split("oferta=")[1])
+        assert (pol.punktualnosc, pol.ocena_bezpieczenstwa) == (0.85, 5)
+    api = klient.post(
+        f"/delegacje/{ident}/polaczenia-kolejowe",
+        json={
+            "klucz": str(uuid4()),
+            "kierunek": "Tam",
+            "skad": "Warszawa",
+            "dokad": "Toruń",
+            "data": "2026-12-07",
+            "id_kursu": "2026-102",
+            "punktualnosc": 99,
+        },
+    )
+    assert api.status_code == 422  # API też nie przyjmuje ocen od dodającego
 
 
 def test_ekran_niedostepnego_rozkladu_pozwala_ponowic(klient, monkeypatch):

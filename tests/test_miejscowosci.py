@@ -45,9 +45,9 @@ def test_photon_przekazuje_tylko_nazwe_i_filtruje_polskie_miejscowosci(monkeypat
         "q": ["Bydgoszcz"],
         "countrycode": ["PL"],
         "limit": ["8"],
-        "lang": ["pl"],
         "layer": ["city", "locality"],
-    }
+    }  # S22IT1S0P2-245: bez lang=pl – Photon odpowiada 400 „Language is not supported”
+    assert "lang=" not in wywolania[0]
     wynik.clear()
     assert m.szukaj_miejscowosci("bydgoszcz") and len(wywolania) == 1
 
