@@ -213,6 +213,8 @@ def test_model_dostaje_tylko_cel_i_kontekst_przedsiewziecia_a_formularz_pokazuje
 
     formularz = klient.get("/app/wnioski/nowy").text
     assert "Poproś AI o podpowiedzi" in formularz
+    assert "Numery dokumentów, telefony i e-maile ukryjemy, nie wpisuj nazwisk" in formularz
+    assert "zanonimizowany opis celu" not in formularz
     assert 'hx-target="#podpowiedzi-celu"' in formularz
     assert 'id="podpowiedzi-celu"' in formularz and 'aria-live="polite"' in formularz
 
