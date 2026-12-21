@@ -17,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Delegacja, Polaczenie, Przejazd, StatusRezerwacji
-from .stawki import POJAZDY_JEDNOSTKI, STAWKA_KOLEJ_ZA_KM, STAWKA_ZA_KM
+from .przynaleznosc import jednostka_delegacji
+from .stawki import POJAZDY_JEDNOSTKI, STAWKA_KOLEJ_ZA_KM, STAWKA_ZA_KM, SZACUNEK_PRZEJAZDU
 
 # Warianty, których koszt przeliczamy – porównanie i wybór; zastępcze przejazdy agentów zmian mają własną wycenę
 PRZELICZANE = (
@@ -141,3 +142,40 @@ def przelicz_koszty(s: Session, d: Delegacja) -> list[str]:
         )
     s.flush()
     return zmiany
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-248: koszt wybranych przejazdów w budżecie
+def koszt_wybranych_przejazdow(wybrane: list[Przejazd]) -> Decimal | None:
+    """Koszt wybranych przejazdów na osobę (pojazdy jednostki – część kosztu pojazdu); None – brak albo nieznany."""
+    koszty = [r.koszt_indywidualny if r.koszt_indywidualny is not None else r.koszt for r in wybrane]
+    if not koszty or any(k is None for k in koszty):
+        return None
+    return sum(koszty, Decimal("0")).quantize(Decimal("0.01"))
+
+
+def zaangazuj_koszt_przejazdu(s: Session, d: Delegacja, poprzednie: list[Przejazd], wybrane: list[Przejazd]) -> str:
+    """Zastępuje w szacunku delegacji i budżecie jednostki szacunek przejazdu kosztem wybranych przejazdów.
+
+    Przy zatwierdzeniu wniosek angażuje szacunek ze stałym przejazdem 200 zł (`stawki.szacuj_koszt`, S22IT1S0P2-35).
+    Po wyborze – o różnicę (wybrane − dotąd liczone: koszt poprzednio wybranych albo 200 zł), jak przy noclegu.
+    Zwraca opis do logu operacji.
+    """
+    nowy = koszt_wybranych_przejazdow(wybrane)
+    if nowy is None:
+        return f"koszt wybranych przejazdów nieznany – w szacunku zostaje {SZACUNEK_PRZEJAZDU:.2f} zł"
+    if d.szacowany_koszt is None:
+        return f"koszt wybranych przejazdów {nowy:.2f} zł (delegacja bez szacunku kosztu)"
+    dotad = koszt_wybranych_przejazdow(poprzednie) if poprzednie else None
+    if dotad is None:
+        dotad = SZACUNEK_PRZEJAZDU
+    roznica = nowy - dotad
+    if not roznica:
+        return f"koszt przejazdów {nowy:.2f} zł – szacunek bez zmian"
+    d.szacowany_koszt = max(Decimal("0"), d.szacowany_koszt + roznica)
+    jednostka = jednostka_delegacji(s, d)
+    if jednostka is not None:
+        jednostka.budzet_wykorzystany = max(Decimal("0"), (jednostka.budzet_wykorzystany or Decimal("0")) + roznica)
+    return (
+        f"koszt przejazdów {nowy:.2f} zł zamiast {dotad:.2f} zł; szacowany koszt delegacji "
+        f"{d.szacowany_koszt:.2f} zł, zobowiązanie budżetu {roznica:+.2f} zł"
+    )
