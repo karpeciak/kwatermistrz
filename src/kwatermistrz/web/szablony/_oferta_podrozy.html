@@ -22,10 +22,10 @@
     </div>
     <div class="grid">
       <label>Liczba przesiadek<input type="number" name="liczba_przesiadek" min="0" max="20" required value="{{ dane_oferty.get('liczba_przesiadek', '') }}"></label>
-      <label>Punktualność w % według źródła<input type="number" name="punktualnosc" min="0" max="100" step="0.01" required value="{{ dane_oferty.get('punktualnosc', '') }}"></label>
-      <label>Ocena bezpieczeństwa organizatora (1–5)<input type="number" name="ocena_bezpieczenstwa" min="1" max="5" required value="{{ dane_oferty.get('ocena_bezpieczenstwa', '') }}"></label>
     </div>
-    <label>Źródło i podstawa oceny<textarea name="zrodlo" minlength="3" maxlength="1000" required placeholder="Adres oferty, numer kursu lub plan transportu; podstawa punktualności i oceny bezpieczeństwa">{{ dane_oferty.get('zrodlo', '') }}</textarea></label>
+    {# S22IT1S0P2-245: szacunek systemu – tylko do odczytu #}
+    <p class="oceny-systemu"><small>Punktualność {{ domyslna_punktualnosc | int }}% · ocena bezpieczeństwa {{ domyslna_ocena }}/5 – szacunek systemu, bez edycji.</small></p>
+    <label>Źródło oferty<textarea name="zrodlo" minlength="3" maxlength="1000" required placeholder="Adres oferty, numer kursu lub plan transportu">{{ dane_oferty.get('zrodlo', '') }}</textarea></label>
     <button type="submit">Dodaj ofertę do porównania</button>
   </form>
 </details>

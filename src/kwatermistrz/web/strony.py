@@ -28,8 +28,6 @@ from ..agents.opoznienia import zlecenie_transportu
 from ..agents.zmiana_terminu import ostatnia_zmiana
 from ..agents.zmiana_w_podrozy import zmiany_uslug
 from ..api.organizacja import (
-    DOMYSLNA_OCENA_BEZPIECZENSTWA,
-    DOMYSLNA_PUNKTUALNOSC,
     PolaczenieKolejoweIn,
     aktualizuj_odleglosc,
     delegacja_do_wyszukania,
@@ -98,7 +96,10 @@ from ..models import (
 )
 from ..podpowiedzi_celu import NiepoprawnePodpowiedzi, PodpowiedziNiedostepne, przygotuj
 from ..podroze import (
+    DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    DOMYSLNA_PUNKTUALNOSC,
     KRYTERIA,
+    POLA_OCENY_SYSTEMU,
     SRODKI_TRANSPORTU,
     Kryterium,
     WariantPodrozyIn,
@@ -443,6 +444,8 @@ def widok_podrozy(
         dane_wyboru=dane_wyboru or {},
         oferta_zapisana=oferta and any(w["id_polaczenia"] == oferta for w in dane["warianty"]),
         srodki_transportu=SRODKI_TRANSPORTU,
+        domyslna_punktualnosc=DOMYSLNA_PUNKTUALNOSC,
+        domyslna_ocena=DOMYSLNA_OCENA_BEZPIECZENSTWA,
     )
     odpowiedz.status_code = status
     return odpowiedz
@@ -501,7 +504,10 @@ async def uzupelnij_wariant(
     formularz = await request.form()
     sprawdz_csrf(request, formularz.get("csrf"))
     dostep_do_podrozy(s, id_delegacji, uzytkownik, zapis=True)
-    dane = {pole: str(formularz.get(pole, "")) for pole in WariantPodrozyIn.model_fields}
+    # S22IT1S0P2-245: punktualność i ocena bezpieczeństwa – szacunek systemu, formularz ich nie przyjmuje
+    dane = {
+        pole: str(formularz.get(pole, "")) for pole in WariantPodrozyIn.model_fields if pole not in POLA_OCENY_SYSTEMU
+    }
     try:
         wariant = WariantPodrozyIn.model_validate(dane)
         await przyjmij_wariant(s, broker, id_delegacji, uzytkownik, wariant)
@@ -516,9 +522,7 @@ async def uzupelnij_wariant(
             "czas_min": "czas przejazdu (1–2880 minut)",
             "koszt": "koszt (nieujemna kwota, do dwóch miejsc po przecinku)",
             "liczba_przesiadek": "liczba przesiadek (0–20)",
-            "punktualnosc": "punktualność (0–100%)",
-            "ocena_bezpieczenstwa": "ocena bezpieczeństwa (1–5)",
-            "zrodlo": "źródło i podstawa oceny",
+            "zrodlo": "źródło oferty",
         }
         return widok_podrozy(
             id_delegacji,
@@ -638,11 +642,7 @@ async def dodaj_z_rozkladu(
         wariant = await przyjmij_polaczenie_kolejowe(s, broker, id_delegacji, uzytkownik, wybor)
     except ValidationError as e:
         loc = e.errors()[0]["loc"]
-        etykiety = {
-            "punktualnosc": "punktualność (0–100%)",
-            "ocena_bezpieczenstwa": "ocena bezpieczeństwa (1–5)",
-            "klucz": "identyfikator formularza (odśwież stronę)",
-        }
+        etykiety = {"klucz": "identyfikator formularza (odśwież stronę)"}
         blad = "Sprawdź pole: " + etykiety.get(str(loc[0]) if loc else "", "dane połączenia (wyszukaj ponownie)") + "."
         return widok_rozkladu(request, s, uzytkownik, d, kryteria, True, status=422, dane_wyboru=dane, blad=blad)
     except HTTPException as e:

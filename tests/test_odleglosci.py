@@ -86,6 +86,7 @@ def test_wspolrzedne_z_photon_dokladna_nazwa_przed_trafnoscia_i_bufor(monkeypatc
     assert m.wspolrzedne_miejscowosci("toruń") == (53.0138, 18.5984)
     assert len(atrapa.zapytania) == 1  # bufor – ta sama miejscowość bez nowego zapytania
     assert "q=Toru%C5%84" in atrapa.zapytania[0] and "countrycode=PL" in atrapa.zapytania[0]
+    assert "lang=" not in atrapa.zapytania[0]  # S22IT1S0P2-245: Photon odrzuca lang=pl (HTTP 400)
 
 
 def test_wspolrzedne_czekaja_na_limit_zamiast_bledu(monkeypatch, czyste_wspolrzedne):
