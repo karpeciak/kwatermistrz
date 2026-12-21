@@ -170,6 +170,8 @@ def powod_blokady_przejazdu(granice: dict, kierunek: str, odjazd: datetime, przy
 
 def poza_terminem_delegacji(d: Delegacja, data_przejazdu: date) -> bool:
     """Przejazd poza datami delegacji – rozliczenie i tak liczy czas z godzin przejazdów (S22IT1S0P2-242)."""
+    if d.data_wyjazdu is None or d.data_powrotu is None:
+        return False
     return not (d.data_wyjazdu <= data_przejazdu <= d.data_powrotu)
 
 
@@ -358,6 +360,8 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
                 if p.id_polaczenia.startswith("M-")
                 else "Ewidencja połączeń; dane przykładowe, bez potwierdzenia dostępności przewoźnika lub jednostki.",
                 "spozniony": spozniony,
+                # S22IT1S0P2-249: wybór dozwolony (decyzja PO w 242), ale bez rekomendacji i z oznaczeniem
+                "poza_terminem": poza_terminem_delegacji(d, r.data_przejazdu),
                 "odleglosc_km": r.odleglosc_km,  # S22IT1S0P2-239
                 "zrodlo_odleglosci": r.zrodlo_odleglosci,
                 "rekomendowany": False,
@@ -373,7 +377,7 @@ def zestawienie(s: Session, d: Delegacja, kryterium: str = "standardowe") -> dic
         and datetime.combine(powrot["data_przejazdu"], powrot["godzina_odjazdu"])
         >= max(tam["przyjazd"], deadline or tam["przyjazd"])
     ]
-    zgodne_pary = [para for para in pary if all(w["zgodny_z_preferencja"] for w in para)]
+    zgodne_pary = [para for para in pary if all(w["zgodny_z_preferencja"] and not w["poza_terminem"] for w in para)]
 
     def klucz_pary(para):
         return tuple(ocena_wariantu(w, kryterium) for w in para)
