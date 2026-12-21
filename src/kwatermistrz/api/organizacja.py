@@ -36,7 +36,6 @@ Zrobione:
 """
 
 from datetime import date, time
-from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -87,6 +86,8 @@ from ..odleglosci import (
     wyznacz_odleglosc,
 )
 from ..podroze import (
+    DOMYSLNA_OCENA_BEZPIECZENSTWA,
+    DOMYSLNA_PUNKTUALNOSC,
     BladPodrozy,
     Kryterium,
     WariantPodrozyIn,
@@ -192,13 +193,13 @@ async def wybor_podrozy(
 
 
 # ---------------------------------------------------------------- S22IT1S0P2-229: rozkład PKP PLK
-# Rozkład nie podaje punktualności ani oceny przewoźnika – wartości domyślne do zmiany przez dodającego
-DOMYSLNA_PUNKTUALNOSC = Decimal("85")
-DOMYSLNA_OCENA_BEZPIECZENSTWA = 5
 
 
 class PolaczenieKolejoweIn(BaseModel):
-    """Wybrane połączenie z rozkładu: dane kursu serwer pobiera z rozkładu, od dodającego tylko cena i oceny."""
+    """Wybrane połączenie z rozkładu: dane kursu serwer pobiera z rozkładu; dodający wskazuje tylko kurs.
+
+    S22IT1S0P2-245: bez punktualności i oceny bezpieczeństwa – szacunek systemu, tylko do odczytu.
+    """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -209,8 +210,6 @@ class PolaczenieKolejoweIn(BaseModel):
     data: date
     id_kursu: str = Field(pattern=r"^\d{1,10}-\d{1,10}$")
     # S22IT1S0P2-240: bez ceny biletu – koszt wylicza Agent Transportu z odległości trasy i stawki za km
-    punktualnosc: Decimal = Field(DOMYSLNA_PUNKTUALNOSC, ge=0, le=100)
-    ocena_bezpieczenstwa: int = Field(DOMYSLNA_OCENA_BEZPIECZENSTWA, ge=1, le=5)
 
 
 def propozycja_wyszukiwania(s: Session, d, kierunek: str) -> dict:
@@ -318,13 +317,13 @@ async def przyjmij_polaczenie_kolejowe(
         godzina_odjazdu=p["odjazd"].time(),
         czas_min=p["czas_min"],
         liczba_przesiadek=0,
-        punktualnosc=wybor.punktualnosc,
-        ocena_bezpieczenstwa=wybor.ocena_bezpieczenstwa,
+        punktualnosc=DOMYSLNA_PUNKTUALNOSC,
+        ocena_bezpieczenstwa=DOMYSLNA_OCENA_BEZPIECZENSTWA,
         zrodlo=(
             f"Rozkład PKP PLK (Otwarte Dane Kolejowe): pociąg {opis_kursu}, "
             f"{p['stacja_odjazdu']} {p['odjazd']:%d.%m.%Y %H:%M} → {p['stacja_przyjazdu']} "
             f"{p['przyjazd']:%d.%m.%Y %H:%M}, bez przesiadek. Koszt wylicza system z odległości trasy i stawki "
-            f"za km; punktualność i ocenę bezpieczeństwa podał dodający. Bilet nie jest kupowany ani rezerwowany."
+            f"za km; punktualność i ocena bezpieczeństwa to szacunek systemu. Bilet nie jest kupowany ani rezerwowany."
             f"{uwaga_terminu}"
         )[:1000],
         zrodlo_rozkladu="PKP PLK",

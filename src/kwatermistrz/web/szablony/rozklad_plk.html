@@ -75,10 +75,8 @@
         <input type="hidden" name="data" value="{{ kryteria.data.isoformat() }}">
         <input type="hidden" name="id_kursu" value="{{ p.id_kursu }}">
         <p><small>Koszt wyliczy system z odległości trasy i stawki za km dla kategorii pociągu – rozkład nie podaje cen.</small></p>
-        <div class="grid">
-          <label>Punktualność w % <small>(szacunek)</small><input type="number" name="punktualnosc" min="0" max="100" step="0.01" required value="{{ dane_wyboru.get('punktualnosc') or domyslna_punktualnosc if dane_wyboru.get('id_kursu') == p.id_kursu else domyslna_punktualnosc }}"></label>
-          <label>Ocena bezpieczeństwa (1–5)<input type="number" name="ocena_bezpieczenstwa" min="1" max="5" required value="{{ dane_wyboru.get('ocena_bezpieczenstwa') or domyslna_ocena if dane_wyboru.get('id_kursu') == p.id_kursu else domyslna_ocena }}"></label>
-        </div>
+        {# S22IT1S0P2-245: szacunek systemu – tylko do odczytu #}
+        <p class="oceny-systemu"><small>Punktualność {{ domyslna_punktualnosc | int }}% · ocena bezpieczeństwa {{ domyslna_ocena }}/5 – szacunek systemu (rozkład ich nie podaje), bez edycji.</small></p>
         <button type="submit">Dodaj połączenie do delegacji</button>
       </form>
     </details>

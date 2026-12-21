@@ -263,6 +263,24 @@ def test_formularz_oferty_zapisuje_wariant_i_przekierowuje():
         assert len(zestawienie(s, s.get(Delegacja, ident))["warianty"]) == 1
 
 
+def test_formularz_oferty_pokazuje_oceny_tylko_do_odczytu_i_ignoruje_przeslane():
+    """S22IT1S0P2-245: punktualność i ocena bezpieczeństwa – szacunek systemu, bez pól w formularzu."""
+    broker = BrokerTestowy()
+    ident = nowy_wniosek(broker)
+    with sesja() as s:
+        html = widok_podrozy(ident, request_form()[0], s, s.get(Zolnierz, "ZOL-001")).body.decode()
+    assert "Dodaj sprawdzoną ofertę" in html
+    assert 'name="punktualnosc"' not in html and 'name="ocena_bezpieczenstwa"' not in html
+    assert "Punktualność 85% · ocena bezpieczeństwa 5/5 – szacunek systemu" in html
+    request, _ = request_form(oferta().model_dump(mode="json") | {"punktualnosc": "10", "ocena_bezpieczenstwa": "1"})
+    with sesja() as s:
+        response = zakoncz(uzupelnij_wariant(ident, request, s=s, broker=broker, uzytkownik=s.get(Zolnierz, "ZOL-001")))
+        assert response.status_code == 303
+    with sesja() as s:
+        (w,) = zestawienie(s, s.get(Delegacja, ident))["warianty"]
+        assert (w["punktualnosc"], w["bezpieczenstwo"]) == (0.85, 5)
+
+
 def test_formularz_wyboru_zachowuje_uzasadnienie_po_bledzie():
     broker = BrokerTestowy()
     ident = nowy_wniosek(broker)
