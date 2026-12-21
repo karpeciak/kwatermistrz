@@ -20,6 +20,9 @@ from kwatermistrz.koszty_przejazdu import kategoria_kolei, przelicz_koszty, staw
 from kwatermistrz.models import Delegacja, LogDecyzji, Polaczenie, Przejazd, StatusRezerwacji, Zolnierz
 from kwatermistrz.podroze import WariantPodrozyIn, zestawienie
 
+# Szacunek z usługi mapowej – bez tabeli odległości miast (migracja 0017)
+pytestmark = pytest.mark.usefixtures("bez_tabeli_odleglosci")
+
 # ---------------------------------------------------------------- stawki i wyliczenie
 
 

@@ -536,3 +536,18 @@ class ZdarzenieBezpieczenstwa(Base):
     id_uzytkownika: Mapped[str | None] = mapped_column(String(50), index=True)
     adres_ip: Mapped[str | None] = mapped_column(String(45))
     szczegoly: Mapped[str] = mapped_column(Text)
+
+
+class OdlegloscMiast(Base):
+    """Odległość drogowa między miastami z zestawienia PO – ma pierwszeństwo przed szacunkiem z mapy.
+
+    Para zapisana raz; `klucz` to obie nazwy po normalizacji (`odleglosci.klucz_pary`), alfabetycznie, „a|b”.
+    """
+
+    __tablename__ = "odleglosc_miast"
+
+    klucz: Mapped[str] = mapped_column(String(210), primary_key=True)
+    skad: Mapped[str] = mapped_column(String(100))
+    dokad: Mapped[str] = mapped_column(String(100))
+    km: Mapped[Decimal] = mapped_column(Numeric(7, 1))
+    zrodlo: Mapped[str] = mapped_column(String(120))
