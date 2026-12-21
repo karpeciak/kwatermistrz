@@ -14,11 +14,12 @@ Zasady:
 - stacje: główna stacja miasta z tabeli `dane/stacje_ic.csv` (miasta z tabeli odległości, migracja 0017);
 - dwa zapytania na kierunek i dzień, limit czasu, bufor w pamięci (sukces 1 h, błąd 5 min) – bez powtarzania
   zapytań przy każdym przeliczeniu kosztów;
-- pobieranie (`przygotuj_ceny`) przed zablokowaniem delegacji; przeliczenie kosztów czyta tylko bufor
-  (`cena_z_bufora`), więc nie czeka na sieć pod blokadą wiersza;
+- pobieranie (`pobierz_do_bufora`) w osobnym wątku przed transakcją Agenta Transportu, więc nie wstrzymuje pętli
+  agentów ani nie trzyma blokady delegacji; przeliczenie kosztów czyta tylko bufor (`cena_z_bufora`);
 - w zapytaniach nie ma danych osobowych – tylko stacje, data i numery pociągów.
 """
 
+import asyncio
 import csv
 import logging
 import re
@@ -42,12 +43,14 @@ ADRES_STRONY = "https://ebilet.intercity.pl/wyszukiwanie"
 NR_URZADZENIA = 956  # stała strony e-IC dla przeglądarki
 BILET_NORMALNY = 1010  # kod zakupowy zniżki: bilet normalny
 KLASA = 2
-LIMIT_CZASU_S = 8
+LIMIT_CZASU_S = 5
 WAZNOSC_CENY_S = 3600
 WAZNOSC_BLEDU_S = 300
 KATEGORIE_IC = ("TLK", "IC", "EIC", "EIP")
 
-KOMUNIKAT_BRAKU_CENY = "Nie udało się pobrać aktualnej ceny. Stawka liczona według km"
+KOMUNIKAT_BLEDU_POBRANIA = "Nie udało się pobrać aktualnej ceny. Stawka liczona według km"
+KOMUNIKAT_BRAKU_CENY = "Brak ceny dla tego połączenia. Stawka liczona według km"  # ceny pobrano, kursu w nich nie ma
+KOMUNIKATY_REZERWY = (KOMUNIKAT_BLEDU_POBRANIA, KOMUNIKAT_BRAKU_CENY)
 PREFIKS_ZRODLA = "e-IC:"
 
 
@@ -216,25 +219,36 @@ def pobierz_ceny(
         raise BladCenEIC(f"e-IC: {type(e).__name__}") from None
 
 
-def przygotuj_ceny(skad: str | None, dokad: str | None, dzien: date | None, **kwargs) -> None:
-    """Pobiera ceny do bufora (wołane przed blokadą delegacji). Błąd zapamiętuje – rezerwa to stawka za km."""
+def trasa_do_pobrania(
+    skad: str | None, dokad: str | None, dzien: date | None
+) -> tuple[tuple[int, str], tuple[int, str], date] | None:
+    """Stacje i dzień do pobrania; None – wyłączone, miasto bez stacji IC albo świeży wpis w buforze."""
     if not settings.ceny_eic or dzien is None:
-        return
+        return None
     od, do = stacja_miasta(skad), stacja_miasta(dokad)
     if od is None or do is None or od[0] == do[0]:
-        return
-    klucz = (od[0], do[0], dzien)
+        return None
     with _blokada:
-        wpis = _bufor.get(klucz)
-        if wpis is not None and zegar.monotonic() < wpis[0]:
-            return
+        wpis = _bufor.get((od[0], do[0], dzien))
+    if wpis is not None and zegar.monotonic() < wpis[0]:
+        return None
+    return od, do, dzien
+
+
+def pobierz_do_bufora(od: tuple[int, str], do: tuple[int, str], dzien: date, **kwargs) -> None:
+    """Zapytania sieciowe – wołać w osobnym wątku. Błąd też trafia do bufora: rezerwa to stawka za km."""
     try:
         ceny, waznosc = pobierz_ceny(od[0], do[0], dzien, **kwargs), WAZNOSC_CENY_S
     except BladCenEIC as e:
         _log.warning("Ceny e-IC %s → %s %s niedostępne: %s", od[1], do[1], dzien, e)
         ceny, waznosc = None, WAZNOSC_BLEDU_S
     with _blokada:
-        _bufor[klucz] = (zegar.monotonic() + waznosc, ceny)
+        _bufor[(od[0], do[0], dzien)] = (zegar.monotonic() + waznosc, ceny)
+
+
+async def pobierz_trasy(trasy: list[tuple[tuple[int, str], tuple[int, str], date]]) -> None:
+    """Trasy równolegle, każda w osobnym wątku – pętla agentów działa dalej, gdy e-IC nie odpowiada."""
+    await asyncio.gather(*(asyncio.to_thread(pobierz_do_bufora, *trasa) for trasa in trasy))
 
 
 def cena_z_bufora(
@@ -243,32 +257,32 @@ def cena_z_bufora(
     odjazd: datetime,
     przewoznik: str | None,
     numer_kursu: str | None,
-) -> tuple[CenaKursu | None, bool]:
-    """(cena, czy próbowano pobrać) z bufora – bez sieci.
+) -> tuple[CenaKursu | None, str | None]:
+    """(cena, komunikat o rezerwie) z bufora – bez sieci.
 
     Kurs szukamy po numerze pociągu, a bez numeru (ewidencja połączeń) – po godzinie odjazdu i kategorii.
-    `czy próbowano` = False, gdy dla tej trasy i dnia nie było pobierania (np. miasto spoza tabeli stacji).
+    Oba None, gdy dla tej trasy i dnia nie było pobierania (np. miasto spoza tabeli stacji).
     """
     od, do = stacja_miasta(skad), stacja_miasta(dokad)
     if od is None or do is None:
-        return None, False
+        return None, None
     with _blokada:
         wpis = _bufor.get((od[0], do[0], odjazd.date()))
     if wpis is None:
-        return None, False
+        return None, None
     if wpis[1] is None:
-        return None, True
+        return None, KOMUNIKAT_BLEDU_POBRANIA
     numer, kategoria = _numer(numer_kursu), _kategoria(" ".join(filter(None, (przewoznik, numer_kursu))))
     for c in wpis[1]:
         if numer is not None and c.numer == numer:
-            return c, True
+            return c, None
     if numer is None:
         for c in wpis[1]:
             if c.odjazd.replace(second=0) == odjazd.replace(second=0, microsecond=0) and (
                 kategoria in (None, c.kategoria) or (kategoria == "IC" and c.kategoria in KATEGORIE_IC)
             ):
-                return c, True
-    return None, True
+                return c, None
+    return None, KOMUNIKAT_BRAKU_CENY
 
 
 def opis_ceny(c: CenaKursu, pobrano: datetime) -> str:

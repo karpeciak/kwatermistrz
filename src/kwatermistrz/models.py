@@ -402,6 +402,8 @@ class Zakwaterowanie(Base):
     # S22IT1S0P2-39: czas dojazdu z obiektu i wariant wymagający odstępstwa od limitu
     czas_dojazdu_min: Mapped[int | None] = mapped_column(Integer)
     wymaga_odstepstwa: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # S22IT1S0P2-208: obiekt wskazany przez reguły Agenta Zakwaterowania; uzasadnienie w `uzasadnienie`
+    rekomendowany: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     oferta_liteapi: Mapped[dict | None] = mapped_column(JSON)
 
 

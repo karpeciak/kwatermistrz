@@ -3,7 +3,9 @@
 Wyłącznie atrapy: transport HTTP (`httpx.MockTransport`) albo podmieniona funkcja pobierania – bez sieci.
 """
 
+import asyncio
 import json
+import threading
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -16,6 +18,7 @@ from sqlalchemy import select
 from test_rozklad_plk import zakoncz
 
 from kwatermistrz import ceny_eic as c
+from kwatermistrz.agents.transport import AgentTransportu
 from kwatermistrz.api.main import app, get_broker
 from kwatermistrz.api.schemas import WniosekIn
 from kwatermistrz.api.wnioski import zarejestruj_wniosek
@@ -145,25 +148,25 @@ def test_brak_kursow_pkp_ic_to_pusta_lista_bez_zapytania_o_ceny():
 def test_bufor_nie_powtarza_zapytan_i_dopasowuje_kurs(wlaczone):
     atrapa = AtrapaBramki()
     for _ in range(3):
-        c.przygotuj_ceny("Warszawa", "Toruń", date(2026, 12, 7), transport=atrapa.transport)
+        trasa = c.trasa_do_pobrania("Warszawa", "Toruń", date(2026, 12, 7))
+        if trasa:
+            c.pobierz_do_bufora(*trasa, transport=atrapa.transport)
     assert len(atrapa.zapytania) == 2  # raz Pociagi, raz Sprzedaz
-    po_numerze, sprobowano = c.cena_z_bufora(
+    po_numerze, komunikat = c.cena_z_bufora(
         "Warszawa", "toruń ", datetime(2026, 12, 7, 6, 12), "PKP Intercity", "IC 18130"
     )
-    assert sprobowano and po_numerze.cena == Decimal("67.00")
+    assert komunikat is None and po_numerze.cena == Decimal("67.00")
     po_godzinie, _ = c.cena_z_bufora("Warszawa", "Toruń", datetime(2026, 12, 7, 16, 20), "PKP Intercity (TLK)", None)
     assert po_godzinie.opis_kursu == "TLK 28108"
-    brak, sprobowano = c.cena_z_bufora("Warszawa", "Toruń", datetime(2026, 12, 7, 9, 0), "PKP Intercity", "IC 5310")
-    assert brak is None and sprobowano
-    assert c.cena_z_bufora("Warszawa", "Toruń", datetime(2026, 12, 8, 6, 10), "PKP Intercity", None) == (None, False)
+    brak, komunikat = c.cena_z_bufora("Warszawa", "Toruń", datetime(2026, 12, 7, 9, 0), "PKP Intercity", "IC 5310")
+    assert brak is None and komunikat == c.KOMUNIKAT_BRAKU_CENY
+    assert c.cena_z_bufora("Warszawa", "Toruń", datetime(2026, 12, 8, 6, 10), "PKP Intercity", None) == (None, None)
 
 
-def test_wylaczone_albo_miasto_spoza_tabeli_bez_zapytan(monkeypatch):
-    atrapa = AtrapaBramki()
-    c.przygotuj_ceny("Warszawa", "Toruń", date(2026, 12, 7), transport=atrapa.transport)  # ceny_eic=False
+def test_wylaczone_albo_miasto_spoza_tabeli_nic_do_pobrania(monkeypatch):
+    assert c.trasa_do_pobrania("Warszawa", "Toruń", date(2026, 12, 7)) is None  # ceny_eic=False
     monkeypatch.setattr(settings, "ceny_eic", True)
-    c.przygotuj_ceny("Warszawa", "Zegrze", date(2026, 12, 7), transport=atrapa.transport)
-    assert atrapa.zapytania == []
+    assert c.trasa_do_pobrania("Warszawa", "Zegrze", date(2026, 12, 7)) is None
 
 
 @pytest.mark.parametrize(
@@ -205,13 +208,20 @@ def zatwierdzona_delegacja(broker) -> str:
             )
         )
         ident = d.id_delegacji
-    zakoncz(
+    asyncio.run(  # pobieranie cen idzie do wątku
         broker.publikuj(
             Komunikat(
                 typ=Typ.DECYZJA_PRZELOZONEGO, id_delegacji=ident, dane={"id_osoby": "ZOL-001", "decyzja": "Zgoda"}
             )
         )
     )
+    return ident
+
+
+def zatwierdzona_delegacja_bez_cen(monkeypatch) -> str:
+    monkeypatch.setattr(settings, "ceny_eic", False)
+    ident = zatwierdzona_delegacja(BrokerTestowy())
+    monkeypatch.setattr(settings, "ceny_eic", True)
     return ident
 
 
@@ -222,7 +232,7 @@ def warianty_tam(ident) -> dict[str, Przejazd]:
 
 
 def atrapa_pobierania(monkeypatch, wynik):
-    """Agent woła `przygotuj_ceny` bez transportu – podmieniamy samo pobieranie."""
+    """Agent woła `pobierz_do_bufora` bez transportu – podmieniamy samo pobieranie."""
     wywolania = []
 
     def pobierz(kod_od, kod_do, dzien, **kwargs):
@@ -244,7 +254,7 @@ KURSY = [
 def test_agent_wycenia_kursy_pkp_ic_z_e_ic_a_polregio_stawka_za_km(wlaczone, monkeypatch):
     wywolania = atrapa_pobierania(monkeypatch, KURSY)
     ident = zatwierdzona_delegacja(BrokerTestowy())
-    assert wywolania == [(242, 226, date(2026, 12, 7)), (226, 242, date(2026, 12, 11))]
+    assert sorted(wywolania, key=lambda w: w[2]) == [(242, 226, date(2026, 12, 7)), (226, 242, date(2026, 12, 11))]
     w = warianty_tam(ident)
     ic, tlk, polregio = w["PKP Intercity (IC)"], w["PKP Intercity (TLK)"], w["Polregio przez Kutno"]
     assert (ic.koszt, ic.koszt_indywidualny) == (Decimal("67.00"), Decimal("67.00"))
@@ -261,7 +271,7 @@ def test_brak_ceny_e_ic_komunikat_i_stawka_za_km(wlaczone, monkeypatch):
     atrapa_pobierania(monkeypatch, c.BladCenEIC("e-IC: ConnectError"))
     ident = zatwierdzona_delegacja(BrokerTestowy())
     ic = warianty_tam(ident)["PKP Intercity (IC)"]
-    assert ic.zrodlo_ceny == c.KOMUNIKAT_BRAKU_CENY
+    assert ic.zrodlo_ceny == c.KOMUNIKAT_BLEDU_POBRANIA
     assert ic.koszt == Decimal("93.20")  # 233 km × 0,40 zł/km (kolej dalekobieżna)
     with sesja() as s:
         from kwatermistrz.podroze import zestawienie
@@ -288,11 +298,50 @@ def klient():
     app.dependency_overrides.clear()
 
 
-def test_ekrany_pokazuja_zrodlo_ceny_i_komunikat(wlaczone, monkeypatch, klient):
-    atrapa_pobierania(monkeypatch, KURSY[1:])
+@pytest.mark.parametrize(
+    "wynik, komunikat",
+    [
+        (KURSY[1:], "Brak ceny dla tego połączenia. Stawka liczona według km"),
+        (c.BladCenEIC("e-IC: ConnectError"), "Nie udało się pobrać aktualnej ceny. Stawka liczona według km"),
+    ],
+)
+def test_ekrany_rozrozniaja_brak_kursu_i_blad_pobierania(wlaczone, monkeypatch, klient, wynik, komunikat):
+    atrapa_pobierania(monkeypatch, wynik)
     ident = zatwierdzona_delegacja(klient.broker)
     zaloguj_z_csrf(klient, "ZOL-003")
     for adres in (f"/app/wnioski/{ident}/podroz", f"/app/wnioski/{ident}/przejazd"):
         strona = klient.get(adres).text
-        assert "Nie udało się pobrać aktualnej ceny. Stawka liczona według km" in strona, adres
-        assert ("Cena biletu z e-IC" in strona) or ("cena z e-IC" in strona), adres
+        assert komunikat in strona, adres
+        if isinstance(wynik, list) and adres.endswith("/podroz"):
+            assert "Cena biletu z e-IC" in strona
+
+
+def test_pobieranie_nie_wstrzymuje_petli_agentow(wlaczone, monkeypatch):
+    """Przegląd PO #75: oba kierunki czekają na e-IC, a pętla agentów w tym czasie działa dalej."""
+    ident = zatwierdzona_delegacja_bez_cen(monkeypatch)
+    oba_czekaja, puszczone = threading.Barrier(3), threading.Event()
+
+    def wolne_pobieranie(kod_od, kod_do, dzien, **kwargs):
+        oba_czekaja.wait(timeout=5)
+        assert puszczone.wait(timeout=5)  # w pętli agentów nikt by tego nie ustawił – test by nie przeszedł
+        return []
+
+    monkeypatch.setattr(c, "pobierz_ceny", wolne_pobieranie)
+
+    async def scenariusz():
+        agent = AgentTransportu(BrokerTestowy())
+        zadanie = asyncio.create_task(agent.przed_transakcja(Komunikat(typ=Typ.ZADANIE_TRANSPORTU, id_delegacji=ident)))
+        await asyncio.to_thread(oba_czekaja.wait, 5)
+        assert not zadanie.done()
+        puszczone.set()
+        await asyncio.wait_for(zadanie, 5)
+
+    asyncio.run(scenariusz())
+    assert c.trasa_do_pobrania("Warszawa", "Toruń", date(2026, 12, 7)) is None  # oba kierunki w buforze
+    assert c.trasa_do_pobrania("Toruń", "Warszawa", date(2026, 12, 11)) is None
+
+
+def test_blad_przygotowania_nie_zatrzymuje_obslugi(wlaczone, monkeypatch):
+    atrapa_pobierania(monkeypatch, RuntimeError("nieprzewidziany błąd"))
+    ident = zatwierdzona_delegacja(BrokerTestowy())
+    assert warianty_tam(ident)["PKP Intercity (IC)"].koszt == Decimal("93.20")

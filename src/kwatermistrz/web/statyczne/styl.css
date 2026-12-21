@@ -113,6 +113,10 @@ td.kolumna-decyzji { min-width: 17rem; }
 .wariant-naglowek { display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
 .wariant-opis small, .szczegoly-wariantu { font-size: 0.8rem; }
 .etykieta { color: var(--pico-primary); font-weight: 600; }
+/* S22IT1S0P2-208: krótkie uzasadnienie rekomendacji widoczne przy wariancie, oznaczenie tekstu od modelu AI */
+.uzasadnienie-rekomendacji { display: block; font-size: 0.875em; color: var(--pico-muted-color); margin-top: 0.25rem; }
+.znacznik-ai { display: inline-block; padding: 0 0.45em; border-radius: 1em; font-size: 0.75em; font-weight: 700;
+  text-decoration: none; background: #e0e7ff; color: #312e81; cursor: help; }
 .szczegoly-wariantu { margin: 0.8rem 0 0; }
 .szczegoly-wariantu p { margin-block: 0.6rem; }
 .metryki { display: grid; grid-template-columns: 1fr auto; margin-block: 0.7rem; }

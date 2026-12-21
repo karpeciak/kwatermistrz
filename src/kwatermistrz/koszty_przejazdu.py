@@ -17,12 +17,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .ceny_eic import KOMUNIKAT_BRAKU_CENY, PREFIKS_ZRODLA, cena_z_bufora, kurs_pkp_ic, opis_ceny, przygotuj_ceny
+from .ceny_eic import KOMUNIKATY_REZERWY, PREFIKS_ZRODLA, cena_z_bufora, kurs_pkp_ic, opis_ceny, trasa_do_pobrania
 from .config import settings
 from .db import teraz
 from .models import Delegacja, Polaczenie, Przejazd, StatusRezerwacji
 from .przynaleznosc import jednostka_delegacji
-from .stawki import POJAZDY_JEDNOSTKI, STAWKA_KOLEJ_ZA_KM, STAWKA_ZA_KM
+from .stawki import POJAZDY_JEDNOSTKI, STAWKA_KOLEJ_ZA_KM, STAWKA_ZA_KM, SZACUNEK_PRZEJAZDU
 
 # Warianty, których koszt przeliczamy – porównanie i wybór; zastępcze przejazdy agentów zmian mają własną wycenę
 PRZELICZANE = (
@@ -129,7 +129,7 @@ def opis_kosztu(s: Session, r: Przejazd, p: Polaczenie | None) -> str:
     w = wyliczenie_przejazdu(s, r, p)
     if w is None:
         return "koszt do uzupełnienia – brak odległości trasy"
-    uwaga = f"{KOMUNIKAT_BRAKU_CENY}. " if r.zrodlo_ceny == KOMUNIKAT_BRAKU_CENY else ""
+    uwaga = f"{r.zrodlo_ceny}. " if r.zrodlo_ceny in KOMUNIKATY_REZERWY else ""
     return f"{uwaga}koszt szacunkowy wg stawki za km: {w.opis}; {w.platnik}"
 
 
@@ -140,39 +140,40 @@ def trasa_kierunku(s: Session, d: Delegacja, kierunek: str) -> tuple[str | None,
     return (miasto, d.miejsce_docelowe) if kierunek == "Tam" else (d.miejsce_docelowe, miasto)
 
 
-def przygotuj_ceny_delegacji(s: Session, d: Delegacja | None, kierunek: str | None = None, dzien=None) -> None:
-    """S22IT1S0P2-247: ceny e-IC do bufora przed zablokowaniem delegacji (zapytania sieciowe bez blokady wiersza).
+def trasy_cen_eic(
+    s: Session, d: Delegacja | None, kierunek: str | None = None, dzien=None
+) -> list[tuple[tuple[int, str], tuple[int, str], date]]:
+    """S22IT1S0P2-247: trasy, dla których trzeba pobrać ceny e-IC (bez świeżego wpisu w buforze). Bez sieci.
 
     Bez kierunku – oba kierunki w dniach wyjazdu i powrotu; z kierunkiem – dzień dodawanego połączenia.
     """
     if d is None:
-        return
+        return []
     if kierunek is None:
         dni = (("Tam", d.data_wyjazdu), ("Powrót", d.data_powrotu))
     else:
         try:
             dni = ((kierunek, date.fromisoformat(str(dzien)) if dzien else None),)
         except ValueError:
-            return
-    for kier, data in dni:
-        skad, dokad = trasa_kierunku(s, d, kier)
-        przygotuj_ceny(skad, dokad, data)
+            return []
+    trasy = (trasa_do_pobrania(*trasa_kierunku(s, d, kier), data) for kier, data in dni)
+    return [t for t in trasy if t is not None]
 
 
 def wycen_z_eic(s: Session, d: Delegacja, r: Przejazd, p: Polaczenie | None) -> str | None:
-    """Cena z bufora e-IC dla połączenia PKP IC; zwraca opis zmiany. Bez sieci – bufor wypełnia `przygotuj_ceny`."""
+    """Cena z bufora e-IC dla połączenia PKP IC; zwraca opis zmiany. Bez sieci – bufor wypełnia Agent Transportu."""
     if not settings.ceny_eic or p is None or r.srodek_transportu != "kolej" or cena_z_eic(r):
         return None
     if not kurs_pkp_ic(p.przewoznik, r.numer_kursu):
         return None
     skad, dokad = trasa_kierunku(s, d, r.kierunek)
-    cena, sprobowano = cena_z_bufora(
+    cena, komunikat = cena_z_bufora(
         skad, dokad, datetime.combine(r.data_przejazdu, p.godzina_odjazdu), p.przewoznik, r.numer_kursu
     )
     if cena is None:
-        if sprobowano and r.zrodlo_ceny != KOMUNIKAT_BRAKU_CENY:
-            r.zrodlo_ceny = KOMUNIKAT_BRAKU_CENY
-            return f"{r.kierunek} {r.id_polaczenia}: {KOMUNIKAT_BRAKU_CENY}"
+        if komunikat and r.zrodlo_ceny != komunikat:
+            r.zrodlo_ceny = komunikat
+            return f"{r.kierunek} {r.id_polaczenia}: {komunikat}"
         return None
     r.koszt = r.koszt_indywidualny = cena.cena
     r.zrodlo_ceny = opis_ceny(cena, teraz())
@@ -209,3 +210,40 @@ def przelicz_koszty(s: Session, d: Delegacja) -> list[str]:
         )
     s.flush()
     return zmiany
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-248: koszt wybranych przejazdów w budżecie
+def koszt_wybranych_przejazdow(wybrane: list[Przejazd]) -> Decimal | None:
+    """Koszt wybranych przejazdów na osobę (pojazdy jednostki – część kosztu pojazdu); None – brak albo nieznany."""
+    koszty = [r.koszt_indywidualny if r.koszt_indywidualny is not None else r.koszt for r in wybrane]
+    if not koszty or any(k is None for k in koszty):
+        return None
+    return sum(koszty, Decimal("0")).quantize(Decimal("0.01"))
+
+
+def zaangazuj_koszt_przejazdu(s: Session, d: Delegacja, poprzednie: list[Przejazd], wybrane: list[Przejazd]) -> str:
+    """Zastępuje w szacunku delegacji i budżecie jednostki szacunek przejazdu kosztem wybranych przejazdów.
+
+    Przy zatwierdzeniu wniosek angażuje szacunek ze stałym przejazdem 200 zł (`stawki.szacuj_koszt`, S22IT1S0P2-35).
+    Po wyborze – o różnicę (wybrane − dotąd liczone: koszt poprzednio wybranych albo 200 zł), jak przy noclegu.
+    Zwraca opis do logu operacji.
+    """
+    nowy = koszt_wybranych_przejazdow(wybrane)
+    if nowy is None:
+        return f"koszt wybranych przejazdów nieznany – w szacunku zostaje {SZACUNEK_PRZEJAZDU:.2f} zł"
+    if d.szacowany_koszt is None:
+        return f"koszt wybranych przejazdów {nowy:.2f} zł (delegacja bez szacunku kosztu)"
+    dotad = koszt_wybranych_przejazdow(poprzednie) if poprzednie else None
+    if dotad is None:
+        dotad = SZACUNEK_PRZEJAZDU
+    roznica = nowy - dotad
+    if not roznica:
+        return f"koszt przejazdów {nowy:.2f} zł – szacunek bez zmian"
+    d.szacowany_koszt = max(Decimal("0"), d.szacowany_koszt + roznica)
+    jednostka = jednostka_delegacji(s, d)
+    if jednostka is not None:
+        jednostka.budzet_wykorzystany = max(Decimal("0"), (jednostka.budzet_wykorzystany or Decimal("0")) + roznica)
+    return (
+        f"koszt przejazdów {nowy:.2f} zł zamiast {dotad:.2f} zł; szacowany koszt delegacji "
+        f"{d.szacowany_koszt:.2f} zł, zobowiązanie budżetu {roznica:+.2f} zł"
+    )

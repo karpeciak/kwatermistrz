@@ -1,0 +1,11 @@
+{# S22IT1S0P2-208 (211): krótkie uzasadnienie rekomendacji lub odstępstwa przy wariancie.
+   Tekst od modelu (początek ZNACZNIK_AI) ma oznaczenie „AI”; wariant, koszt i limit zawsze liczą reguły. #}
+{% macro uzasadnienie(tekst) %}
+{%- set z_ai = tekst.startswith(ZNACZNIK_AI) -%}
+<span class="uzasadnienie-rekomendacji">
+  {%- if z_ai %}<abbr class="znacznik-ai" title="Uzasadnienie napisał model AI. Wariant, koszt i zgodność z limitem wyliczyły reguły systemu.">AI</abbr> {% endif -%}
+  {%- for linia in (tekst[ZNACZNIK_AI | length:] if z_ai else tekst).splitlines() -%}
+    {{ linia }}{% if not loop.last %}<br>{% endif %}
+  {%- endfor -%}
+</span>
+{%- endmacro %}

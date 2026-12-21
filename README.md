@@ -177,6 +177,12 @@ def zastosuj(odp: dict, d: Decyzja) -> Decyzja:  # sprawdza odpowiedź; ValueErr
 ktx.decyzja(decyzja_z_ai(regulowa, "Uzasadnij wybór przejazdu w 2 zdaniach.", dane_bez_danych_osobowych, zastosuj))
 ```
 
+Wywołanie modelu wewnątrz transakcji agenta trzymałoby blokady w bazie przez czas odpowiedzi, dlatego
+S22IT1S0P2-208 dodał `Kontekst.po_zatwierdzeniu(krok)`: krok działa w osobnym wątku po zatwierdzeniu transakcji,
+a przed zapisem logu decyzji. Gotowy wzorzec dla uzasadnienia rekomendacji to `rekomendacje_ai.uzasadnij`
+(używają go Agent Transportu i Agent Zakwaterowania): reguły wybierają wariant i liczą koszt, model pisze tylko
+krótkie uzasadnienie, które ekran oznacza jako „AI”.
+
 - Warstwę włącza `WLACZ_AI=true` (domyślnie wyłączona); stan widać w `/health` (`"ai"`), a przy starcie agentów
   w logu jest wynik sprawdzenia połączenia.
 - Anonimizacja rozpoznaje dane osobowe po nazwach pól oraz wzorce PESEL i numerów dokumentów w tekście.
@@ -215,9 +221,10 @@ z której korzysta strona ebilet.intercity.pl (`api-gateway.intercity.pl/server/
 
 - Tylko połączenia bezpośrednie PKP Intercity, bilet normalny, klasa 2, stacje główne miast z
   `dane/stacje_ic.csv` (miasta z tabeli odległości). Polregio i inni przewoźnicy – stawka za km.
-- Ceny pobiera Agent Transportu przed zablokowaniem delegacji, dwa zapytania na kierunek i dzień, z buforem
-  (1 h, po błędzie 5 min). Przeliczanie kosztów czyta tylko bufor.
+- Ceny pobiera Agent Transportu w osobnym wątku przed transakcją (nie wstrzymuje innych agentów), dwa zapytania
+  na kierunek i dzień, limit 5 s, z buforem (1 h, po błędzie 5 min). Przeliczanie kosztów czyta tylko bufor.
 - Gdy się nie uda: **„Nie udało się pobrać aktualnej ceny. Stawka liczona według km”** i koszt km × stawka (240).
+  Gdy ceny pobrano, ale nie ma w nich kursu: „Brak ceny dla tego połączenia. Stawka liczona według km”.
 - Bez klucza i bez danych osobowych w zapytaniach. `CENY_EIC=false` wyłącza pobieranie.
 - Testy i CI tylko na atrapach (`conftest.py` wyłącza ceny e-IC, `tests/test_ceny_eic.py` używa `httpx.MockTransport`).
 

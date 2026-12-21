@@ -20,7 +20,8 @@
   <dt>Cena za dobę</dt><dd>{{ z.cena_za_dobe | kwota }} (limit {{ limit | kwota }})</dd>
   <dt>Koszt pobytu</dt><dd>{{ z.koszt_calkowity | kwota }}, ponad limit {{ nadwyzka | kwota }}</dd>
   {% if budzet is not none %}<dt>Dostępny budżet jednostki</dt><dd>{{ budzet | kwota }}</dd>{% endif %}
-  <dt>Uzasadnienie delegowanego</dt><dd>{{ z.uzasadnienie }}</dd>
+  {# S22IT1S0P2-208 (4a): uzasadnienie delegowanego i uzasadnienie odstępstwa przygotowane przez system #}
+  <dt>Uzasadnienie</dt><dd>{% for linia in (z.uzasadnienie or '').splitlines() %}{{ linia }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
 </dl>
 <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/odstepstwo">
   <input type="hidden" name="csrf" value="{{ csrf }}">

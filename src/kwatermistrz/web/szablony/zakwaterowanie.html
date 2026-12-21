@@ -1,6 +1,7 @@
 {% extends "baza.html" %}
 {% block tytul %}Zakwaterowanie – {{ d.id_delegacji }}{% endblock %}
 {% block tresc %}
+{% from "_uzasadnienie.html" import uzasadnienie %}
 <p><a href="/app/wnioski/{{ d.id_delegacji }}">← Wniosek {{ d.id_delegacji }}</a></p>
 
 <div class="naglowek-strony">
@@ -28,6 +29,9 @@
         {% if z.oferta_liteapi %}<br><small>{{ z.oferta_liteapi.adres }} · wycena z {{ z.oferta_liteapi.pobrano[:10] }}</small>{% endif %}
       </label>
       {% if o %}<br><small>{{ o.rodzaj }} · {{ o.miejscowosc }}</small>{% endif %}
+      {# S22IT1S0P2-208: obiekt rekomendowany przez reguły i uzasadnienie (przy odstępstwie – wyliczenie przekroczenia) #}
+      {% if z.rekomendowany %}<br><small class="etykieta">Rekomendowany</small>{% endif %}
+      {% if z.uzasadnienie %}<br>{{ uzasadnienie(z.uzasadnienie) }}{% endif %}
     </td>
     <td class="bez-lamania">{{ z.data_od.strftime('%d.%m') }}–{{ z.data_do.strftime('%d.%m.%Y') }}</td>
     <td class="bez-lamania">{% if z.czas_dojazdu_min is not none %}{{ z.czas_dojazdu_min }} min{% else %}–{% endif %}</td>
@@ -97,6 +101,7 @@
   Wybrano <strong>{{ o.nazwa if o else oczekuje.id_obiektu }}</strong> – wariant wymaga odstępstwa od limitu
   i czeka na decyzję przełożonego.
 </p>
+{% if oczekuje.uzasadnienie %}<p><small>Przekazane uzasadnienie:</small><br>{{ uzasadnienie(oczekuje.uzasadnienie) }}</p>{% endif %}
 {% elif do_uzgodnienia %}
 <p class="komunikat ostrzezenie" role="status">Odrzucono proponowane obiekty – nocleg w granicach limitu zorganizuje
   osoba odpowiedzialna za organizację delegacji.</p>
