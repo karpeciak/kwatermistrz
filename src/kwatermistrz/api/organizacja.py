@@ -81,10 +81,10 @@ from ..models import (
 )
 from ..odleglosci import (
     OdlegloscNiedostepna,
-    odleglosc_miejscowosci,
     przejazdy_delegacji,
     ustaw_odleglosc_recznie,
     uzupelnij_odleglosci,
+    wyznacz_odleglosc,
 )
 from ..podroze import (
     BladPodrozy,
@@ -379,11 +379,11 @@ def aktualizuj_odleglosc(s: Session, id_delegacji: str, u: Zolnierz, km: int | N
         if jednostka is None or not d.miejsce_docelowe:
             raise HTTPException(409, "Brak miejscowości jednostki lub miejsca delegacji.")
         try:
-            prosta = odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe)
+            odleglosc = wyznacz_odleglosc(s, jednostka.miejscowosc, d.miejsce_docelowe)
         except OdlegloscNiedostepna as e:
             raise HTTPException(503, f"{e} Spróbuj ponownie później albo wpisz liczbę km.") from e
-        zmienione = uzupelnij_odleglosci(s, d, prosta)
-        opis = f"Wyznaczono odległość: {prosta:.0f} km w linii prostej, zmieniono warianty: {zmienione}"
+        zmienione = uzupelnij_odleglosci(s, d, odleglosc)
+        opis = f"Wyznaczono odległość: {odleglosc.opis}, zmieniono warianty: {zmienione}"
     else:
         zmienione = ustaw_odleglosc_recznie(s, d, km, u.id_zolnierza)
         opis = f"Odległość {km} km wpisana ręcznie przez {u.id_zolnierza}, warianty: {zmienione}"

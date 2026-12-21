@@ -34,7 +34,7 @@ from ..models import (
     Status,
     StatusRezerwacji,
 )
-from ..odleglosci import OdlegloscNiedostepna, km_trasy, odleglosc_miejscowosci, uzupelnij_odleglosci
+from ..odleglosci import OdlegloscNiedostepna, OdlegloscTrasy, km_trasy, uzupelnij_odleglosci, wyznacz_odleglosc
 from ..podroze import (
     BladPodrozy,
     WariantRozkladuIn,
@@ -66,8 +66,10 @@ def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
     return d
 
 
-def odleglosc_trasy(s: Session, d: Delegacja | None) -> tuple[float | None, str | None]:
-    """S22IT1S0P2-239: odległość w linii prostej jednostka → miejsce delegacji; (None, powód), gdy niedostępna.
+def odleglosc_trasy(s: Session, d: Delegacja | None) -> tuple[OdlegloscTrasy | None, str | None]:
+    """S22IT1S0P2-239: odległość jednostka → miejsce delegacji; (None, powód), gdy niedostępna.
+
+    Najpierw tabela odległości miast, potem linia prosta z usługi mapowej (`odleglosci.wyznacz_odleglosc`).
 
     Wołane przed zablokowaniem delegacji – zapytanie do usługi mapowej nie trzyma blokady wiersza.
     """
@@ -75,14 +77,16 @@ def odleglosc_trasy(s: Session, d: Delegacja | None) -> tuple[float | None, str 
     if jednostka is None or not d.miejsce_docelowe:
         return None, "Brak miejscowości jednostki lub miejsca delegacji"
     try:
-        return odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe), None
+        return wyznacz_odleglosc(s, jednostka.miejscowosc, d.miejsce_docelowe), None
     except OdlegloscNiedostepna as e:
         return None, str(e)
 
 
-def zapisz_odleglosc(s: Session, d: Delegacja, ktx: Kontekst, prosta_km: float | None, powod: str | None) -> None:
+def zapisz_odleglosc(
+    s: Session, d: Delegacja, ktx: Kontekst, odleglosc: OdlegloscTrasy | None, powod: str | None
+) -> None:
     """Uzupełnia odległość przy wariantach i zapisuje decyzję; brak odległości = warianty „do uzupełnienia” (2a)."""
-    if prosta_km is None:
+    if odleglosc is None:
         uzupelnij_odleglosci(s, d, None)  # ręcznie wpisane km obejmują też nowy wariant
         if any(r.odleglosc_km is None for r in przejazdy(s, d)):
             ktx.decyzja(
@@ -93,16 +97,20 @@ def zapisz_odleglosc(s: Session, d: Delegacja, ktx: Kontekst, prosta_km: float |
                 )
             )
         return
-    if uzupelnij_odleglosci(s, d, prosta_km):
-        ktx.decyzja(
-            Decyzja(
-                typ=TYP_ODLEGLOSCI,
-                wybrany_wariant=f"{prosta_km:.0f} km w linii prostej",
-                uzasadnienie=f"Współrzędne z usługi mapowej (Photon/OSM); trasa drogowa ≈ "
-                f"{km_trasy(prosta_km, 'autobus')} km, kolejowa ≈ {km_trasy(prosta_km, 'kolej')} km "
-                "(szacunek, współczynniki w stawki.py)",
+    if uzupelnij_odleglosci(s, d, odleglosc):
+        if odleglosc.z_tabeli is not None:
+            uzasadnienie = (
+                f"Odległość drogowa {odleglosc.z_tabeli.skad} – {odleglosc.z_tabeli.dokad} z tabeli odległości "
+                "miast; ta sama liczba km dla każdego środka transportu"
             )
-        )
+        else:
+            prosta_km = odleglosc.prosta_km
+            uzasadnienie = (
+                f"Współrzędne z usługi mapowej (Photon/OSM); trasa drogowa ≈ "
+                f"{km_trasy(prosta_km, 'autobus')} km, kolejowa ≈ {km_trasy(prosta_km, 'kolej')} km "
+                "(szacunek, współczynniki w stawki.py)"
+            )
+        ktx.decyzja(Decyzja(typ=TYP_ODLEGLOSCI, wybrany_wariant=odleglosc.opis, uzasadnienie=uzasadnienie))
 
 
 def zapisz_koszty(s: Session, d: Delegacja, ktx: Kontekst) -> None:
@@ -134,7 +142,7 @@ class AgentTransportu(Agent):
         }
 
     def przygotuj_warianty(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
-        prosta_km, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
+        odleglosc, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
         if d.status != Status.ZATWIERDZONY:
             raise BladProcesu("S22IT1S0P2-27: delegacja nie jest zatwierdzona")
@@ -194,7 +202,7 @@ class AgentTransportu(Agent):
                     )
                 )
         s.flush()
-        zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
+        zapisz_odleglosc(s, d, ktx, odleglosc, powod_braku)
         zapisz_koszty(s, d, ktx)
         porownanie = zestawienie(s, d)
         for w in porownanie["warianty"]:
@@ -292,7 +300,7 @@ class AgentTransportu(Agent):
         ktx.wyslij(Typ.WYNIK_TRANSPORTU)
 
     def dodaj_wariant(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
-        prosta_km, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
+        odleglosc, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))
         d = zablokuj_delegacje(s, k.id_delegacji)
         z_rozkladu = "zrodlo_rozkladu" in k.dane
         # S22IT1S0P2-229: połączenie z rozkładu PKP PLK może dodać także delegowany
@@ -383,7 +391,7 @@ class AgentTransportu(Agent):
             )
         )
         s.flush()
-        zapisz_odleglosc(s, d, ktx, prosta_km, powod_braku)
+        zapisz_odleglosc(s, d, ktx, odleglosc, powod_braku)
         zapisz_koszty(s, d, ktx)
         rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
         for r in przejazdy(s, d):
