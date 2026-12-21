@@ -55,6 +55,7 @@
       {% if w.status == 'wybrana' %}<small class="etykieta">Wybrany przejazd</small>
       {% elif w.rekomendowany %}<small class="etykieta">Rekomendowany: {{ kryteria[kryterium] }}</small>
       {% elif w.spozniony %}<small class="blad">Przyjazd po rozpoczęciu szkolenia</small>
+      {% elif w.poza_terminem %}<small class="blad">Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m') }})</small>
       {% elif not w.zgodny_z_preferencja %}<small>Zmiana środka transportu</small>{% endif %}
     </span>
   </label>

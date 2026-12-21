@@ -73,6 +73,10 @@
                 <input type="radio" name="wybor_{{ nr }}" value="{{ p.id_przejazdu }}" required {% if zaznacz %}checked{% endif %}>
                 {{ opis_wariantu(p) }}
               </label>
+              {# S22IT1S0P2-249: przejazd poza terminem delegacji – dozwolony, bez rekomendacji #}
+              {% if d.data_wyjazdu and d.data_powrotu and not (d.data_wyjazdu <= p.data_przejazdu <= d.data_powrotu) %}
+              <br><small class="blad">Poza terminem delegacji ({{ d.data_wyjazdu.strftime('%d.%m') }}–{{ d.data_powrotu.strftime('%d.%m') }})</small>
+              {% endif %}
               {% if p.id_przejazdu in rekomendowane %}
               <mark>rekomendowany</mark>
               {% if p.uzasadnienie %}<br><small>{{ p.uzasadnienie }}</small>{% endif %}
