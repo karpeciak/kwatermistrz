@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Delegacja, Przejazd, StatusRezerwacji
-from .odleglosci import OdlegloscNiedostepna, km_trasy, odleglosc_miejscowosci
+from .odleglosci import OdlegloscNiedostepna, wyznacz_odleglosc
 from .przynaleznosc import jednostka_delegacji
 from .stawki import STAWKA_ZA_KM
 
@@ -57,15 +57,18 @@ def propozycja_km(s: Session, d: Delegacja) -> int | None:
 
 
 def km_trasy_z_mapy(s: Session, d: Delegacja) -> int | None:
-    """Km tam i z powrotem: miasto jednostki → miejsce delegacji z usługi mapowej (S22IT1S0P2-239), × 2."""
+    """Km tam i z powrotem: miasto jednostki → miejsce delegacji, × 2.
+
+    Z tabeli odległości miast, a bez pary w tabeli – z usługi mapowej (S22IT1S0P2-239).
+    """
     jednostka = jednostka_delegacji(s, d)
     if jednostka is None or not d.miejsce_docelowe:
         return None
     try:
-        prosta = odleglosc_miejscowosci(jednostka.miejscowosc, d.miejsce_docelowe)
+        odleglosc = wyznacz_odleglosc(s, jednostka.miejscowosc, d.miejsce_docelowe)
     except OdlegloscNiedostepna:
         return None
-    return km_trasy(prosta, POJAZD_PRYWATNY) * 2
+    return odleglosc.km(POJAZD_PRYWATNY) * 2
 
 
 def zwrot_kilometrowki(km: int | None) -> Decimal:

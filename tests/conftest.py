@@ -54,6 +54,15 @@ def baza():
         zaladuj_dane_poczatkowe(s)
 
 
+@pytest.fixture
+def bez_tabeli_odleglosci():
+    """Pusta tabela odległości miast – test sprawdza szacunek z usługi mapowej (linia prosta × współczynnik)."""
+    from kwatermistrz.models import OdlegloscMiast
+
+    with sesja() as s:
+        s.query(OdlegloscMiast).delete()
+
+
 @pytest.fixture(autouse=True)
 def bez_modelu_ai():
     """Po każdym teście warstwa AI wraca do konfiguracji (w testach: wyłączona)."""

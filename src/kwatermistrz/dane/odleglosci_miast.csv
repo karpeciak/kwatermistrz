@@ -1,0 +1,1226 @@
+skad,dokad,km
+Warszawa,Kraków,294.9
+Warszawa,Wrocław,378.7
+Warszawa,Łódź,140.5
+Warszawa,Poznań,310.2
+Warszawa,Gdańsk,338.4
+Warszawa,Szczecin,566.6
+Warszawa,Lublin,173.3
+Warszawa,Bydgoszcz,277.1
+Warszawa,Białystok,197.4
+Warszawa,Katowice,302.8
+Warszawa,Gdynia,371.9
+Warszawa,Częstochowa,218.6
+Warszawa,Rzeszów,330.2
+Warszawa,Radom,104.2
+Warszawa,Toruń,233.1
+Warszawa,Sosnowiec,300.0
+Warszawa,Kielce,176.3
+Warszawa,Gliwice,309.2
+Warszawa,Olsztyn,219.9
+Warszawa,Bielsko-Biała,360.1
+Warszawa,Zabrze,292.5
+Warszawa,Bytom,283.4
+Warszawa,Zielona Góra,454.1
+Warszawa,Rybnik,344.1
+Warszawa,Ruda Śląska,319.0
+Warszawa,Opole,312.7
+Warszawa,Tychy,323.7
+Warszawa,Gorzów Wielkopolski,464.9
+Warszawa,Dąbrowa Górnicza,294.0
+Warszawa,Elbląg,279.5
+Warszawa,Płock,109.7
+Warszawa,Koszalin,539.3
+Warszawa,Tarnów,365.3
+Warszawa,Włocławek,187.6
+Warszawa,Chorzów,289.1
+Warszawa,Wałbrzych,460.8
+Warszawa,Kalisz,277.6
+Warszawa,Legnica,451.9
+Warszawa,Grudziądz,286.9
+Warszawa,Jaworzno,312.3
+Warszawa,Słupsk,471.3
+Warszawa,Jastrzębie-Zdrój,350.4
+Warszawa,Nowy Sącz,390.4
+Warszawa,Siedlce,97.6
+Warszawa,Jelenia Góra,488.1
+Warszawa,Mysłowice,309.8
+Warszawa,Piła,371.8
+Warszawa,Ostrów Wielkopolski,300.4
+Warszawa,Suwałki,286.5
+Kraków,Wrocław,273.7
+Kraków,Łódź,281.8
+Kraków,Poznań,461.3
+Kraków,Gdańsk,597.8
+Kraków,Szczecin,649.8
+Kraków,Lublin,326.8
+Kraków,Bydgoszcz,484.1
+Kraków,Białystok,500.1
+Kraków,Katowice,82.0
+Kraków,Gdynia,621.0
+Kraków,Częstochowa,151.0
+Kraków,Rzeszów,166.9
+Kraków,Radom,196.3
+Kraków,Toruń,440.1
+Kraków,Sosnowiec,84.8
+Kraków,Kielce,118.6
+Kraków,Gliwice,107.9
+Kraków,Olsztyn,522.8
+Kraków,Bielsko-Biała,108.4
+Kraków,Zabrze,105.5
+Kraków,Bytom,97.0
+Kraków,Zielona Góra,443.7
+Kraków,Rybnik,139.2
+Kraków,Ruda Śląska,92.4
+Kraków,Opole,191.7
+Kraków,Tychy,88.1
+Kraków,Gorzów Wielkopolski,548.2
+Kraków,Dąbrowa Górnicza,86.6
+Kraków,Elbląg,649.0
+Kraków,Płock,382.2
+Kraków,Koszalin,788.4
+Kraków,Tarnów,82.2
+Kraków,Włocławek,394.6
+Kraków,Chorzów,88.7
+Kraków,Wałbrzych,341.3
+Kraków,Kalisz,376.1
+Kraków,Legnica,332.4
+Kraków,Grudziądz,493.9
+Kraków,Jaworzno,61.1
+Kraków,Słupsk,720.4
+Kraków,Jastrzębie-Zdrój,145.5
+Kraków,Nowy Sącz,107.3
+Kraków,Siedlce,378.1
+Kraków,Jelenia Góra,368.6
+Kraków,Mysłowice,74.3
+Kraków,Piła,554.8
+Kraków,Ostrów Wielkopolski,312.3
+Kraków,Suwałki,589.2
+Wrocław,Łódź,222.5
+Wrocław,Poznań,183.4
+Wrocław,Gdańsk,483.0
+Wrocław,Szczecin,395.6
+Wrocław,Lublin,599.9
+Wrocław,Bydgoszcz,310.9
+Wrocław,Białystok,573.9
+Wrocław,Katowice,196.7
+Wrocław,Gdynia,506.2
+Wrocław,Częstochowa,249.4
+Wrocław,Rzeszów,440.0
+Wrocław,Radom,359.4
+Wrocław,Toruń,360.3
+Wrocław,Sosnowiec,205.4
+Wrocław,Kielce,384.9
+Wrocław,Gliwice,165.8
+Wrocław,Olsztyn,524.1
+Wrocław,Bielsko-Biała,250.9
+Wrocław,Zabrze,174.6
+Wrocław,Bytom,184.9
+Wrocław,Zielona Góra,189.4
+Wrocław,Rybnik,190.6
+Wrocław,Ruda Śląska,183.4
+Wrocław,Opole,99.9
+Wrocław,Tychy,214.4
+Wrocław,Gorzów Wielkopolski,293.9
+Wrocław,Dąbrowa Górnicza,214.2
+Wrocław,Elbląg,534.2
+Wrocław,Płock,340.8
+Wrocław,Koszalin,446.0
+Wrocław,Tarnów,355.3
+Wrocław,Włocławek,353.2
+Wrocław,Chorzów,194.7
+Wrocław,Wałbrzych,87.0
+Wrocław,Kalisz,123.8
+Wrocław,Legnica,78.1
+Wrocław,Grudziądz,388.5
+Wrocław,Jaworzno,219.4
+Wrocław,Słupsk,449.0
+Wrocław,Jastrzębie-Zdrój,215.4
+Wrocław,Nowy Sącz,380.4
+Wrocław,Siedlce,470.6
+Wrocław,Jelenia Góra,114.3
+Wrocław,Mysłowice,209.4
+Wrocław,Piła,276.9
+Wrocław,Ostrów Wielkopolski,108.2
+Wrocław,Suwałki,663.0
+Łódź,Poznań,209.5
+Łódź,Gdańsk,338.7
+Łódź,Szczecin,465.9
+Łódź,Lublin,311.3
+Łódź,Bydgoszcz,225.0
+Łódź,Białystok,325.9
+Łódź,Katowice,211.4
+Łódź,Gdynia,361.8
+Łódź,Częstochowa,127.1
+Łódź,Rzeszów,446.4
+Łódź,Radom,164.3
+Łódź,Toruń,181.0
+Łódź,Sosnowiec,208.6
+Łódź,Kielce,153.5
+Łódź,Gliwice,217.7
+Łódź,Olsztyn,306.4
+Łódź,Bielsko-Biała,268.6
+Łódź,Zabrze,201.0
+Łódź,Bytom,191.9
+Łódź,Zielona Góra,353.4
+Łódź,Rybnik,252.6
+Łódź,Ruda Śląska,227.5
+Łódź,Opole,203.1
+Łódź,Tychy,232.2
+Łódź,Gorzów Wielkopolski,364.2
+Łódź,Dąbrowa Górnicza,202.5
+Łódź,Elbląg,389.9
+Łódź,Płock,123.1
+Łódź,Koszalin,529.2
+Łódź,Tarnów,361.7
+Łódź,Włocławek,135.5
+Łódź,Chorzów,197.6
+Łódź,Wałbrzych,304.4
+Łódź,Kalisz,121.1
+Łódź,Legnica,295.5
+Łódź,Grudziądz,234.8
+Łódź,Jaworzno,220.8
+Łódź,Słupsk,461.3
+Łódź,Jastrzębie-Zdrój,258.9
+Łódź,Nowy Sącz,386.8
+Łódź,Siedlce,235.6
+Łódź,Jelenia Góra,331.7
+Łódź,Mysłowice,218.4
+Łódź,Piła,319.7
+Łódź,Ostrów Wielkopolski,143.9
+Łódź,Suwałki,415.0
+Poznań,Gdańsk,303.2
+Poznań,Szczecin,266.0
+Poznań,Lublin,480.0
+Poznań,Bydgoszcz,131.0
+Poznań,Białystok,500.8
+Poznań,Katowice,383.2
+Poznań,Gdynia,326.3
+Poznań,Częstochowa,339.5
+Poznań,Rzeszów,626.4
+Poznań,Radom,364.9
+Poznań,Toruń,180.5
+Poznań,Sosnowiec,391.9
+Poznań,Kielce,365.8
+Poznań,Gliwice,352.2
+Poznań,Olsztyn,348.3
+Poznań,Bielsko-Biała,437.3
+Poznań,Zabrze,361.0
+Poznań,Bytom,404.2
+Poznań,Zielona Góra,153.5
+Poznań,Rybnik,377.0
+Poznań,Ruda Śląska,369.9
+Poznań,Opole,286.3
+Poznań,Tychy,400.9
+Poznań,Gorzów Wielkopolski,164.3
+Poznań,Dąbrowa Górnicza,414.9
+Poznań,Elbląg,354.4
+Poznań,Płock,229.8
+Poznań,Koszalin,271.4
+Poznań,Tarnów,541.7
+Poznań,Włocławek,199.4
+Poznań,Chorzów,381.1
+Poznań,Wałbrzych,267.7
+Poznań,Kalisz,144.8
+Poznań,Legnica,182.9
+Poznań,Grudziądz,208.6
+Poznań,Jaworzno,433.2
+Poznań,Słupsk,274.4
+Poznań,Jastrzębie-Zdrój,401.8
+Poznań,Nowy Sącz,566.8
+Poznań,Siedlce,404.3
+Poznań,Jelenia Góra,260.7
+Poznań,Mysłowice,395.9
+Poznań,Piła,102.3
+Poznań,Ostrów Wielkopolski,123.3
+Poznań,Suwałki,589.9
+Gdańsk,Szczecin,371.9
+Gdańsk,Lublin,510.1
+Gdańsk,Bydgoszcz,167.2
+Gdańsk,Białystok,429.2
+Gdańsk,Katowice,529.2
+Gdańsk,Gdynia,34.1
+Gdańsk,Częstochowa,444.9
+Gdańsk,Rzeszów,764.2
+Gdańsk,Radom,450.7
+Gdańsk,Toruń,170.0
+Gdańsk,Sosnowiec,526.4
+Gdańsk,Kielce,471.3
+Gdańsk,Gliwice,535.6
+Gdańsk,Olsztyn,167.6
+Gdańsk,Bielsko-Biała,586.5
+Gdańsk,Zabrze,518.8
+Gdańsk,Bytom,509.7
+Gdańsk,Zielona Góra,454.0
+Gdańsk,Rybnik,570.5
+Gdańsk,Ruda Śląska,545.3
+Gdańsk,Opole,539.1
+Gdańsk,Tychy,550.0
+Gdańsk,Gorzów Wielkopolski,464.8
+Gdańsk,Dąbrowa Górnicza,520.3
+Gdańsk,Elbląg,61.0
+Gdańsk,Płock,270.4
+Gdańsk,Koszalin,201.5
+Gdańsk,Tarnów,679.5
+Gdańsk,Włocławek,221.1
+Gdańsk,Chorzów,515.5
+Gdańsk,Wałbrzych,568.3
+Gdańsk,Kalisz,338.7
+Gdańsk,Legnica,483.4
+Gdańsk,Grudziądz,109.0
+Gdańsk,Jaworzno,538.7
+Gdańsk,Słupsk,133.5
+Gdańsk,Jastrzębie-Zdrój,576.7
+Gdańsk,Nowy Sącz,704.6
+Gdańsk,Siedlce,434.4
+Gdańsk,Jelenia Góra,561.2
+Gdańsk,Mysłowice,536.2
+Gdańsk,Piła,252.7
+Gdańsk,Ostrów Wielkopolski,362.7
+Gdańsk,Suwałki,389.0
+Szczecin,Lublin,734.6
+Szczecin,Bydgoszcz,263.8
+Szczecin,Białystok,755.5
+Szczecin,Katowice,570.9
+Szczecin,Gdynia,355.2
+Szczecin,Częstochowa,594.1
+Szczecin,Rzeszów,814.1
+Szczecin,Radom,619.5
+Szczecin,Toruń,444.0
+Szczecin,Sosnowiec,579.6
+Szczecin,Kielce,620.5
+Szczecin,Gliwice,539.9
+Szczecin,Olsztyn,536.6
+Szczecin,Bielsko-Biała,625.0
+Szczecin,Zabrze,548.7
+Szczecin,Bytom,559.0
+Szczecin,Zielona Góra,213.8
+Szczecin,Rybnik,564.7
+Szczecin,Ruda Śląska,557.6
+Szczecin,Opole,474.0
+Szczecin,Tychy,588.5
+Szczecin,Gorzów Wielkopolski,103.8
+Szczecin,Dąbrowa Górnicza,588.3
+Szczecin,Elbląg,430.0
+Szczecin,Płock,484.5
+Szczecin,Koszalin,171.2
+Szczecin,Tarnów,729.4
+Szczecin,Włocławek,454.1
+Szczecin,Chorzów,568.8
+Szczecin,Wałbrzych,380.7
+Szczecin,Kalisz,399.5
+Szczecin,Legnica,314.5
+Szczecin,Grudziądz,333.7
+Szczecin,Jaworzno,593.5
+Szczecin,Słupsk,235.5
+Szczecin,Jastrzębie-Zdrój,589.5
+Szczecin,Nowy Sącz,754.5
+Szczecin,Siedlce,658.9
+Szczecin,Jelenia Góra,392.2
+Szczecin,Mysłowice,583.5
+Szczecin,Piła,179.5
+Szczecin,Ostrów Wielkopolski,378.3
+Szczecin,Suwałki,758.0
+Lublin,Bydgoszcz,446.3
+Lublin,Białystok,249.9
+Lublin,Katowice,406.7
+Lublin,Gdynia,540.7
+Lublin,Częstochowa,388.1
+Lublin,Rzeszów,170.0
+Lublin,Radom,114.6
+Lublin,Toruń,402.3
+Lublin,Sosnowiec,409.5
+Lublin,Kielce,194.0
+Lublin,Gliwice,432.6
+Lublin,Olsztyn,388.8
+Lublin,Bielsko-Biała,433.1
+Lublin,Zabrze,430.2
+Lublin,Bytom,421.7
+Lublin,Zielona Góra,623.3
+Lublin,Rybnik,463.9
+Lublin,Ruda Śląska,417.1
+Lublin,Opole,516.4
+Lublin,Tychy,412.8
+Lublin,Gorzów Wielkopolski,634.1
+Lublin,Dąbrowa Górnicza,411.2
+Lublin,Elbląg,448.4
+Lublin,Płock,278.6
+Lublin,Koszalin,708.1
+Lublin,Tarnów,247.1
+Lublin,Włocławek,356.8
+Lublin,Chorzów,413.4
+Lublin,Wałbrzych,665.9
+Lublin,Kalisz,447.1
+Lublin,Legnica,657.1
+Lublin,Grudziądz,456.1
+Lublin,Jaworzno,385.8
+Lublin,Słupsk,640.2
+Lublin,Jastrzębie-Zdrój,470.2
+Lublin,Nowy Sącz,330.0
+Lublin,Siedlce,117.4
+Lublin,Jelenia Góra,693.3
+Lublin,Mysłowice,399.0
+Lublin,Piła,541.0
+Lublin,Ostrów Wielkopolski,469.9
+Lublin,Suwałki,439.1
+Bydgoszcz,Białystok,463.2
+Bydgoszcz,Katowice,414.8
+Bydgoszcz,Gdynia,189.8
+Bydgoszcz,Częstochowa,330.5
+Bydgoszcz,Rzeszów,649.8
+Bydgoszcz,Radom,331.5
+Bydgoszcz,Toruń,45.8
+Bydgoszcz,Sosnowiec,412.0
+Bydgoszcz,Kielce,356.9
+Bydgoszcz,Gliwice,421.2
+Bydgoszcz,Olsztyn,211.8
+Bydgoszcz,Bielsko-Biała,472.1
+Bydgoszcz,Zabrze,404.4
+Bydgoszcz,Bytom,395.3
+Bydgoszcz,Zielona Góra,282.1
+Bydgoszcz,Rybnik,456.0
+Bydgoszcz,Ruda Śląska,430.9
+Bydgoszcz,Opole,415.0
+Bydgoszcz,Tychy,435.6
+Bydgoszcz,Gorzów Wielkopolski,292.9
+Bydgoszcz,Dąbrowa Górnicza,405.9
+Bydgoszcz,Elbląg,217.8
+Bydgoszcz,Płock,156.0
+Bydgoszcz,Koszalin,208.2
+Bydgoszcz,Tarnów,565.1
+Bydgoszcz,Włocławek,106.7
+Bydgoszcz,Chorzów,401.1
+Bydgoszcz,Wałbrzych,396.4
+Bydgoszcz,Kalisz,226.5
+Bydgoszcz,Legnica,311.6
+Bydgoszcz,Grudziądz,72.1
+Bydgoszcz,Jaworzno,424.3
+Bydgoszcz,Słupsk,289.2
+Bydgoszcz,Jastrzębie-Zdrój,462.3
+Bydgoszcz,Nowy Sącz,590.2
+Bydgoszcz,Siedlce,369.8
+Bydgoszcz,Jelenia Góra,389.3
+Bydgoszcz,Mysłowice,421.8
+Bydgoszcz,Piła,88.8
+Bydgoszcz,Ostrów Wielkopolski,220.4
+Bydgoszcz,Suwałki,433.6
+Białystok,Katowice,503.0
+Białystok,Gdynia,461.0
+Białystok,Częstochowa,418.7
+Białystok,Rzeszów,506.5
+Białystok,Radom,309.4
+Białystok,Toruń,422.2
+Białystok,Sosnowiec,500.2
+Białystok,Kielce,381.5
+Białystok,Gliwice,509.4
+Białystok,Olsztyn,228.2
+Białystok,Bielsko-Biała,560.3
+Białystok,Zabrze,492.7
+Białystok,Bytom,483.5
+Białystok,Zielona Góra,643.2
+Białystok,Rybnik,544.3
+Białystok,Ruda Śląska,519.1
+Białystok,Opole,512.9
+Białystok,Tychy,523.8
+Białystok,Gorzów Wielkopolski,654.0
+Białystok,Dąbrowa Górnicza,494.2
+Białystok,Elbląg,368.7
+Białystok,Płock,292.7
+Białystok,Koszalin,628.5
+Białystok,Tarnów,570.4
+Białystok,Włocławek,376.7
+Białystok,Chorzów,489.3
+Białystok,Wałbrzych,661.0
+Białystok,Kalisz,435.5
+Białystok,Legnica,652.1
+Białystok,Grudziądz,476.0
+Białystok,Jaworzno,512.5
+Białystok,Słupsk,560.5
+Białystok,Jastrzębie-Zdrój,550.6
+Białystok,Nowy Sącz,595.5
+Białystok,Siedlce,154.8
+Białystok,Jelenia Góra,688.3
+Białystok,Mysłowice,510.0
+Białystok,Piła,560.9
+Białystok,Ostrów Wielkopolski,474.0
+Białystok,Suwałki,130.1
+Katowice,Gdynia,552.3
+Katowice,Częstochowa,82.3
+Katowice,Rzeszów,246.8
+Katowice,Radom,269.4
+Katowice,Toruń,371.5
+Katowice,Sosnowiec,6.8
+Katowice,Kielce,191.8
+Katowice,Gliwice,27.9
+Katowice,Olsztyn,496.9
+Katowice,Bielsko-Biała,57.5
+Katowice,Zabrze,22.7
+Katowice,Bytom,15.0
+Katowice,Zielona Góra,365.5
+Katowice,Rybnik,61.0
+Katowice,Ruda Śląska,14.2
+Katowice,Opole,113.5
+Katowice,Tychy,21.0
+Katowice,Gorzów Wielkopolski,470.0
+Katowice,Dąbrowa Górnicza,15.6
+Katowice,Elbląg,580.3
+Katowice,Płock,313.5
+Katowice,Koszalin,719.7
+Katowice,Tarnów,162.1
+Katowice,Włocławek,325.9
+Katowice,Chorzów,6.7
+Katowice,Wałbrzych,263.1
+Katowice,Kalisz,307.5
+Katowice,Legnica,254.2
+Katowice,Grudziądz,425.3
+Katowice,Jaworzno,26.2
+Katowice,Słupsk,651.7
+Katowice,Jastrzębie-Zdrój,67.3
+Katowice,Nowy Sącz,187.2
+Katowice,Siedlce,395.3
+Katowice,Jelenia Góra,290.4
+Katowice,Mysłowice,12.9
+Katowice,Piła,476.6
+Katowice,Ostrów Wielkopolski,205.2
+Katowice,Suwałki,587.7
+Gdynia,Częstochowa,469.0
+Gdynia,Rzeszów,788.3
+Gdynia,Radom,485.5
+Gdynia,Toruń,194.0
+Gdynia,Sosnowiec,550.5
+Gdynia,Kielce,495.4
+Gdynia,Gliwice,559.6
+Gdynia,Olsztyn,202.4
+Gdynia,Bielsko-Biała,610.5
+Gdynia,Zabrze,542.9
+Gdynia,Bytom,533.8
+Gdynia,Zielona Góra,478.1
+Gdynia,Rybnik,594.5
+Gdynia,Ruda Śląska,569.4
+Gdynia,Opole,563.1
+Gdynia,Tychy,574.1
+Gdynia,Gorzów Wielkopolski,444.4
+Gdynia,Dąbrowa Górnicza,544.4
+Gdynia,Elbląg,95.8
+Gdynia,Płock,294.5
+Gdynia,Koszalin,188.7
+Gdynia,Tarnów,703.6
+Gdynia,Włocławek,245.2
+Gdynia,Chorzów,539.5
+Gdynia,Wałbrzych,592.3
+Gdynia,Kalisz,362.7
+Gdynia,Legnica,507.5
+Gdynia,Grudziądz,133.1
+Gdynia,Jaworzno,562.7
+Gdynia,Słupsk,120.7
+Gdynia,Jastrzębie-Zdrój,600.8
+Gdynia,Nowy Sącz,728.7
+Gdynia,Siedlce,469.1
+Gdynia,Jelenia Góra,585.3
+Gdynia,Mysłowice,560.3
+Gdynia,Piła,276.7
+Gdynia,Ostrów Wielkopolski,386.8
+Gdynia,Suwałki,423.7
+Częstochowa,Rzeszów,317.8
+Częstochowa,Radom,198.8
+Częstochowa,Toruń,286.1
+Częstochowa,Sosnowiec,79.9
+Częstochowa,Kielce,133.1
+Częstochowa,Gliwice,89.1
+Częstochowa,Olsztyn,411.5
+Częstochowa,Bielsko-Biała,140.0
+Częstochowa,Zabrze,72.4
+Częstochowa,Bytom,63.3
+Częstochowa,Zielona Góra,417.8
+Częstochowa,Rybnik,124.0
+Częstochowa,Ruda Śląska,98.8
+Częstochowa,Opole,95.1
+Częstochowa,Tychy,103.5
+Częstochowa,Gorzów Wielkopolski,492.7
+Częstochowa,Dąbrowa Górnicza,73.9
+Częstochowa,Elbląg,495.0
+Częstochowa,Płock,228.2
+Częstochowa,Koszalin,634.4
+Częstochowa,Tarnów,233.1
+Częstochowa,Włocławek,240.6
+Częstochowa,Chorzów,69.0
+Częstochowa,Wałbrzych,315.4
+Częstochowa,Kalisz,222.1
+Częstochowa,Legnica,306.5
+Częstochowa,Grudziądz,339.9
+Częstochowa,Jaworzno,92.2
+Częstochowa,Słupsk,566.4
+Częstochowa,Jastrzębie-Zdrój,130.3
+Częstochowa,Nowy Sącz,258.2
+Częstochowa,Siedlce,310.0
+Częstochowa,Jelenia Góra,342.7
+Częstochowa,Mysłowice,89.7
+Częstochowa,Piła,424.8
+Częstochowa,Ostrów Wielkopolski,165.6
+Częstochowa,Suwałki,502.4
+Rzeszów,Radom,272.1
+Rzeszów,Toruń,605.4
+Rzeszów,Sosnowiec,250.0
+Rzeszów,Kielce,155.1
+Rzeszów,Gliwice,273.1
+Rzeszów,Olsztyn,546.3
+Rzeszów,Bielsko-Biała,273.6
+Rzeszów,Zabrze,270.7
+Rzeszów,Bytom,262.2
+Rzeszów,Zielona Góra,608.9
+Rzeszów,Rybnik,304.4
+Rzeszów,Ruda Śląska,257.6
+Rzeszów,Opole,356.9
+Rzeszów,Tychy,253.3
+Rzeszów,Gorzów Wielkopolski,713.4
+Rzeszów,Dąbrowa Górnicza,251.8
+Rzeszów,Elbląg,605.9
+Rzeszów,Płock,436.1
+Rzeszów,Koszalin,953.6
+Rzeszów,Tarnów,87.6
+Rzeszów,Włocławek,559.8
+Rzeszów,Chorzów,253.9
+Rzeszów,Wałbrzych,506.5
+Rzeszów,Kalisz,541.4
+Rzeszów,Legnica,497.6
+Rzeszów,Grudziądz,659.1
+Rzeszów,Jaworzno,226.3
+Rzeszów,Słupsk,885.6
+Rzeszów,Jastrzębie-Zdrój,310.7
+Rzeszów,Nowy Sącz,170.5
+Rzeszów,Siedlce,286.7
+Rzeszów,Jelenia Góra,533.8
+Rzeszów,Mysłowice,239.5
+Rzeszów,Piła,720.0
+Rzeszów,Ostrów Wielkopolski,477.5
+Rzeszów,Suwałki,596.6
+Radom,Toruń,288.1
+Radom,Sosnowiec,271.9
+Radom,Kielce,78.2
+Radom,Gliwice,294.9
+Radom,Olsztyn,332.5
+Radom,Bielsko-Biała,295.5
+Radom,Zabrze,292.5
+Radom,Bytom,284.1
+Radom,Zielona Góra,507.4
+Radom,Rybnik,326.3
+Radom,Ruda Śląska,279.4
+Radom,Opole,378.8
+Radom,Tychy,275.2
+Radom,Gorzów Wielkopolski,518.2
+Radom,Dąbrowa Górnicza,228.8
+Radom,Elbląg,392.1
+Radom,Płock,182.6
+Radom,Koszalin,651.8
+Radom,Tarnów,267.1
+Radom,Włocławek,242.6
+Radom,Chorzów,275.7
+Radom,Wałbrzych,442.2
+Radom,Kalisz,259.0
+Radom,Legnica,433.4
+Radom,Grudziądz,341.9
+Radom,Jaworzno,248.1
+Radom,Słupsk,583.9
+Radom,Jastrzębie-Zdrój,332.6
+Radom,Nowy Sącz,292.2
+Radom,Siedlce,187.8
+Radom,Jelenia Góra,469.6
+Radom,Mysłowice,261.3
+Radom,Piła,426.8
+Radom,Ostrów Wielkopolski,281.8
+Radom,Suwałki,398.9
+Toruń,Sosnowiec,368.1
+Toruń,Kielce,313.0
+Toruń,Gliwice,377.2
+Toruń,Olsztyn,173.1
+Toruń,Bielsko-Biała,428.1
+Toruń,Zabrze,360.5
+Toruń,Bytom,351.4
+Toruń,Zielona Góra,331.9
+Toruń,Rybnik,412.1
+Toruń,Ruda Śląska,387.0
+Toruń,Opole,380.7
+Toruń,Tychy,391.7
+Toruń,Gorzów Wielkopolski,342.7
+Toruń,Dąbrowa Górnicza,362.0
+Toruń,Elbląg,219.7
+Toruń,Płock,112.1
+Toruń,Koszalin,359.0
+Toruń,Tarnów,521.2
+Toruń,Włocławek,62.8
+Toruń,Chorzów,357.1
+Toruń,Wałbrzych,481.1
+Toruń,Kalisz,165.2
+Toruń,Legnica,361.3
+Toruń,Grudziądz,64.6
+Toruń,Jaworzno,380.3
+Toruń,Słupsk,291.1
+Toruń,Jastrzębie-Zdrój,418.4
+Toruń,Nowy Sącz,546.3
+Toruń,Siedlce,325.8
+Toruń,Jelenia Góra,439.1
+Toruń,Mysłowice,377.9
+Toruń,Piła,145.2
+Toruń,Ostrów Wielkopolski,188.8
+Toruń,Suwałki,394.9
+Sosnowiec,Kielce,196.2
+Sosnowiec,Gliwice,38.6
+Sosnowiec,Olsztyn,490.0
+Sosnowiec,Bielsko-Biała,62.0
+Sosnowiec,Zabrze,30.5
+Sosnowiec,Bytom,20.1
+Sosnowiec,Zielona Góra,374.4
+Sosnowiec,Rybnik,70.0
+Sosnowiec,Ruda Śląska,23.1
+Sosnowiec,Opole,122.4
+Sosnowiec,Tychy,25.5
+Sosnowiec,Gorzów Wielkopolski,478.9
+Sosnowiec,Dąbrowa Górnicza,8.8
+Sosnowiec,Elbląg,573.5
+Sosnowiec,Płock,306.7
+Sosnowiec,Koszalin,712.8
+Sosnowiec,Tarnów,166.6
+Sosnowiec,Włocławek,319.1
+Sosnowiec,Chorzów,14.5
+Sosnowiec,Wałbrzych,272.0
+Sosnowiec,Kalisz,300.6
+Sosnowiec,Legnica,263.1
+Sosnowiec,Grudziądz,418.4
+Sosnowiec,Jaworzno,30.7
+Sosnowiec,Słupsk,644.9
+Sosnowiec,Jastrzębie-Zdrój,76.3
+Sosnowiec,Nowy Sącz,191.7
+Sosnowiec,Siedlce,388.5
+Sosnowiec,Jelenia Góra,299.3
+Sosnowiec,Mysłowice,20.7
+Sosnowiec,Piła,485.5
+Sosnowiec,Ostrów Wielkopolski,236.7
+Sosnowiec,Suwałki,580.9
+Kielce,Gliwice,217.6
+Kielce,Olsztyn,404.5
+Kielce,Bielsko-Biała,218.2
+Kielce,Zabrze,215.2
+Kielce,Bytom,206.8
+Kielce,Zielona Góra,553.4
+Kielce,Rybnik,249.0
+Kielce,Ruda Śląska,202.1
+Kielce,Opole,301.5
+Kielce,Tychy,197.9
+Kielce,Gorzów Wielkopolski,518.5
+Kielce,Dąbrowa Górnicza,151.5
+Kielce,Elbląg,464.1
+Kielce,Płock,254.6
+Kielce,Koszalin,660.2
+Kielce,Tarnów,112.9
+Kielce,Włocławek,266.5
+Kielce,Chorzów,198.4
+Kielce,Wałbrzych,451.0
+Kielce,Kalisz,248.0
+Kielce,Legnica,442.2
+Kielce,Grudziądz,365.8
+Kielce,Jaworzno,170.8
+Kielce,Słupsk,592.3
+Kielce,Jastrzębie-Zdrój,255.3
+Kielce,Nowy Sącz,214.9
+Kielce,Siedlce,259.8
+Kielce,Jelenia Góra,478.4
+Kielce,Mysłowice,184.0
+Kielce,Piła,450.7
+Kielce,Ostrów Wielkopolski,270.8
+Kielce,Suwałki,470.9
+Gliwice,Olsztyn,503.8
+Gliwice,Bielsko-Biała,85.9
+Gliwice,Zabrze,10.7
+Gliwice,Bytom,24.3
+Gliwice,Zielona Góra,334.3
+Gliwice,Rybnik,26.7
+Gliwice,Ruda Śląska,18.4
+Gliwice,Opole,82.3
+Gliwice,Tychy,49.4
+Gliwice,Gorzów Wielkopolski,438.7
+Gliwice,Dąbrowa Górnicza,43.2
+Gliwice,Elbląg,587.2
+Gliwice,Płock,320.4
+Gliwice,Koszalin,726.6
+Gliwice,Tarnów,190.2
+Gliwice,Włocławek,332.9
+Gliwice,Chorzów,23.2
+Gliwice,Wałbrzych,231.9
+Gliwice,Kalisz,209.4
+Gliwice,Legnica,223.0
+Gliwice,Grudziądz,432.2
+Gliwice,Jaworzno,54.4
+Gliwice,Słupsk,658.6
+Gliwice,Jastrzębie-Zdrój,49.8
+Gliwice,Nowy Sącz,215.3
+Gliwice,Siedlce,402.3
+Gliwice,Jelenia Góra,259.2
+Gliwice,Mysłowice,44.4
+Gliwice,Piła,445.4
+Gliwice,Ostrów Wielkopolski,193.8
+Gliwice,Suwałki,594.6
+Olsztyn,Bielsko-Biała,552.6
+Olsztyn,Zabrze,484.9
+Olsztyn,Bytom,475.8
+Olsztyn,Zielona Góra,498.7
+Olsztyn,Rybnik,536.5
+Olsztyn,Ruda Śląska,511.4
+Olsztyn,Opole,505.1
+Olsztyn,Tychy,516.1
+Olsztyn,Gorzów Wielkopolski,509.5
+Olsztyn,Dąbrowa Górnicza,486.4
+Olsztyn,Elbląg,107.2
+Olsztyn,Płock,185.0
+Olsztyn,Koszalin,367.0
+Olsztyn,Tarnów,593.3
+Olsztyn,Włocławek,186.6
+Olsztyn,Chorzów,481.6
+Olsztyn,Wałbrzych,605.6
+Olsztyn,Kalisz,346.7
+Olsztyn,Legnica,528.1
+Olsztyn,Grudziądz,134.3
+Olsztyn,Jaworzno,504.8
+Olsztyn,Słupsk,299.0
+Olsztyn,Jastrzębie-Zdrój,542.8
+Olsztyn,Nowy Sącz,618.4
+Olsztyn,Siedlce,316.0
+Olsztyn,Jelenia Góra,632.9
+Olsztyn,Mysłowice,502.3
+Olsztyn,Piła,297.4
+Olsztyn,Ostrów Wielkopolski,370.8
+Olsztyn,Suwałki,206.1
+Bielsko-Biała,Zabrze,81.8
+Bielsko-Biała,Bytom,73.2
+Bielsko-Biała,Zielona Góra,420.0
+Bielsko-Biała,Rybnik,57.7
+Bielsko-Biała,Ruda Śląska,68.7
+Bielsko-Biała,Opole,168.1
+Bielsko-Biała,Tychy,40.0
+Bielsko-Biała,Gorzów Wielkopolski,524.5
+Bielsko-Biała,Dąbrowa Górnicza,69.8
+Bielsko-Biała,Elbląg,637.1
+Bielsko-Biała,Płock,370.3
+Bielsko-Biała,Koszalin,776.5
+Bielsko-Biała,Tarnów,188.8
+Bielsko-Biała,Włocławek,382.7
+Bielsko-Biała,Chorzów,64.9
+Bielsko-Biała,Wałbrzych,317.6
+Bielsko-Biała,Kalisz,364.2
+Bielsko-Biała,Legnica,308.7
+Bielsko-Biała,Grudziądz,482.0
+Bielsko-Biała,Jaworzno,68.4
+Bielsko-Biała,Słupsk,708.5
+Bielsko-Biała,Jastrzębie-Zdrój,53.5
+Bielsko-Biała,Nowy Sącz,213.9
+Bielsko-Biała,Siedlce,452.1
+Bielsko-Biała,Jelenia Góra,345.0
+Bielsko-Biała,Mysłowice,59.0
+Bielsko-Biała,Piła,531.1
+Bielsko-Biała,Ostrów Wielkopolski,300.3
+Bielsko-Biała,Suwałki,644.5
+Zabrze,Bytom,15.2
+Zabrze,Zielona Góra,341.7
+Zabrze,Rybnik,48.8
+Zabrze,Ruda Śląska,13.6
+Zabrze,Opole,89.8
+Zabrze,Tychy,44.6
+Zabrze,Gorzów Wielkopolski,446.2
+Zabrze,Dąbrowa Górnicza,39.0
+Zabrze,Elbląg,584.0
+Zabrze,Płock,317.2
+Zabrze,Koszalin,723.4
+Zabrze,Tarnów,185.5
+Zabrze,Włocławek,329.6
+Zabrze,Chorzów,19.0
+Zabrze,Wałbrzych,239.3
+Zabrze,Kalisz,215.4
+Zabrze,Legnica,230.5
+Zabrze,Grudziądz,428.9
+Zabrze,Jaworzno,49.6
+Zabrze,Słupsk,655.4
+Zabrze,Jastrzębie-Zdrój,55.1
+Zabrze,Nowy Sącz,210.6
+Zabrze,Siedlce,399.0
+Zabrze,Jelenia Góra,266.7
+Zabrze,Mysłowice,39.6
+Zabrze,Piła,452.9
+Zabrze,Ostrów Wielkopolski,199.9
+Zabrze,Suwałki,591.4
+Bytom,Zielona Góra,360.4
+Bytom,Rybnik,66.7
+Bytom,Ruda Śląska,15.0
+Bytom,Opole,108.5
+Bytom,Tychy,36.1
+Bytom,Gorzów Wielkopolski,464.9
+Bytom,Dąbrowa Górnicza,25.3
+Bytom,Elbląg,560.1
+Bytom,Płock,293.3
+Bytom,Koszalin,699.4
+Bytom,Tarnów,177.1
+Bytom,Włocławek,305.7
+Bytom,Chorzów,7.9
+Bytom,Wałbrzych,258.0
+Bytom,Kalisz,205.7
+Bytom,Legnica,249.2
+Bytom,Grudziądz,405.0
+Bytom,Jaworzno,41.3
+Bytom,Słupsk,631.5
+Bytom,Jastrzębie-Zdrój,72.9
+Bytom,Nowy Sącz,202.2
+Bytom,Siedlce,375.1
+Bytom,Jelenia Góra,285.4
+Bytom,Mysłowice,28.0
+Bytom,Piła,471.6
+Bytom,Ostrów Wielkopolski,190.2
+Bytom,Suwałki,567.5
+Zielona Góra,Rybnik,357.3
+Zielona Góra,Ruda Śląska,350.1
+Zielona Góra,Opole,266.6
+Zielona Góra,Tychy,381.1
+Zielona Góra,Gorzów Wielkopolski,112.0
+Zielona Góra,Dąbrowa Górnicza,380.9
+Zielona Góra,Elbląg,506.1
+Zielona Góra,Płock,372.6
+Zielona Góra,Koszalin,365.4
+Zielona Góra,Tarnów,521.9
+Zielona Góra,Włocławek,342.2
+Zielona Góra,Chorzów,361.3
+Zielona Góra,Wałbrzych,173.2
+Zielona Góra,Kalisz,287.6
+Zielona Góra,Legnica,107.0
+Zielona Góra,Grudziądz,360.3
+Zielona Góra,Jaworzno,386.1
+Zielona Góra,Słupsk,429.7
+Zielona Góra,Jastrzębie-Zdrój,382.1
+Zielona Góra,Nowy Sącz,547.1
+Zielona Góra,Siedlce,547.1
+Zielona Góra,Jelenia Góra,184.8
+Zielona Góra,Mysłowice,376.1
+Zielona Góra,Piła,204.2
+Zielona Góra,Ostrów Wielkopolski,197.6
+Zielona Góra,Suwałki,732.7
+Rybnik,Ruda Śląska,46.7
+Rybnik,Opole,106.9
+Rybnik,Tychy,47.8
+Rybnik,Gorzów Wielkopolski,463.3
+Rybnik,Dąbrowa Górnicza,77.5
+Rybnik,Elbląg,620.6
+Rybnik,Płock,353.8
+Rybnik,Koszalin,760.0
+Rybnik,Tarnów,218.5
+Rybnik,Włocławek,366.3
+Rybnik,Chorzów,56.9
+Rybnik,Wałbrzych,256.4
+Rybnik,Kalisz,315.1
+Rybnik,Legnica,247.6
+Rybnik,Grudziądz,465.6
+Rybnik,Jaworzno,82.7
+Rybnik,Słupsk,692.0
+Rybnik,Jastrzębie-Zdrój,24.4
+Rybnik,Nowy Sącz,243.6
+Rybnik,Siedlce,435.7
+Rybnik,Jelenia Góra,283.8
+Rybnik,Mysłowice,72.7
+Rybnik,Piła,470.0
+Rybnik,Ostrów Wielkopolski,299.5
+Rybnik,Suwałki,628.0
+Ruda Śląska,Opole,99.8
+Ruda Śląska,Tychy,31.7
+Ruda Śląska,Gorzów Wielkopolski,456.2
+Ruda Śląska,Dąbrowa Górnicza,31.5
+Ruda Śląska,Elbląg,592.9
+Ruda Śląska,Płock,326.1
+Ruda Śląska,Koszalin,732.2
+Ruda Śląska,Tarnów,172.6
+Ruda Śląska,Włocławek,338.5
+Ruda Śląska,Chorzów,13.8
+Ruda Śląska,Wałbrzych,249.3
+Ruda Śląska,Kalisz,228.2
+Ruda Śląska,Legnica,240.5
+Ruda Śląska,Grudziądz,437.8
+Ruda Śląska,Jaworzno,36.7
+Ruda Śląska,Słupsk,664.3
+Ruda Śląska,Jastrzębie-Zdrój,53.6
+Ruda Śląska,Nowy Sącz,197.7
+Ruda Śląska,Siedlce,407.9
+Ruda Śląska,Jelenia Góra,276.7
+Ruda Śląska,Mysłowice,26.7
+Ruda Śląska,Piła,462.9
+Ruda Śląska,Ostrów Wielkopolski,212.6
+Ruda Śląska,Suwałki,600.3
+Opole,Tychy,130.7
+Opole,Gorzów Wielkopolski,372.2
+Opole,Dąbrowa Górnicza,130.5
+Opole,Elbląg,590.1
+Opole,Płock,323.3
+Opole,Koszalin,625.5
+Opole,Tarnów,271.6
+Opole,Włocławek,335.7
+Opole,Chorzów,111.0
+Opole,Wałbrzych,165.3
+Opole,Kalisz,160.0
+Opole,Legnica,156.4
+Opole,Grudziądz,435.0
+Opole,Jaworzno,135.7
+Opole,Słupsk,661.5
+Opole,Jastrzębie-Zdrój,131.7
+Opole,Nowy Sącz,296.7
+Opole,Siedlce,405.1
+Opole,Jelenia Góra,192.6
+Opole,Mysłowice,125.7
+Opole,Piła,378.8
+Opole,Ostrów Wielkopolski,144.4
+Opole,Suwałki,597.5
+Tychy,Gorzów Wielkopolski,488.2
+Tychy,Dąbrowa Górnicza,33.5
+Tychy,Elbląg,600.8
+Tychy,Płock,334.0
+Tychy,Koszalin,740.2
+Tychy,Tarnów,168.2
+Tychy,Włocławek,346.4
+Tychy,Chorzów,28.6
+Tychy,Wałbrzych,281.3
+Tychy,Kalisz,328.0
+Tychy,Legnica,272.5
+Tychy,Grudziądz,445.7
+Tychy,Jaworzno,32.1
+Tychy,Słupsk,672.2
+Tychy,Jastrzębie-Zdrój,49.3
+Tychy,Nowy Sącz,193.3
+Tychy,Siedlce,415.8
+Tychy,Jelenia Góra,308.7
+Tychy,Mysłowice,22.7
+Tychy,Piła,494.9
+Tychy,Ostrów Wielkopolski,264.1
+Tychy,Suwałki,608.2
+Gorzów Wielkopolski,Dąbrowa Górnicza,486.2
+Gorzów Wielkopolski,Elbląg,515.8
+Gorzów Wielkopolski,Płock,382.4
+Gorzów Wielkopolski,Koszalin,255.1
+Gorzów Wielkopolski,Tarnów,627.3
+Gorzów Wielkopolski,Włocławek,352.0
+Gorzów Wielkopolski,Chorzów,466.7
+Gorzów Wielkopolski,Wałbrzych,278.6
+Gorzów Wielkopolski,Kalisz,297.4
+Gorzów Wielkopolski,Legnica,212.4
+Gorzów Wielkopolski,Grudziądz,370.1
+Gorzów Wielkopolski,Jaworzno,491.4
+Gorzów Wielkopolski,Słupsk,319.4
+Gorzów Wielkopolski,Jastrzębie-Zdrój,487.4
+Gorzów Wielkopolski,Nowy Sącz,652.4
+Gorzów Wielkopolski,Siedlce,556.8
+Gorzów Wielkopolski,Jelenia Góra,290.1
+Gorzów Wielkopolski,Mysłowice,481.4
+Gorzów Wielkopolski,Piła,125.1
+Gorzów Wielkopolski,Ostrów Wielkopolski,276.2
+Gorzów Wielkopolski,Suwałki,742.4
+Dąbrowa Górnicza,Elbląg,571.4
+Dąbrowa Górnicza,Płock,304.6
+Dąbrowa Górnicza,Koszalin,710.8
+Dąbrowa Górnicza,Tarnów,166.8
+Dąbrowa Górnicza,Włocławek,317.0
+Dąbrowa Górnicza,Chorzów,21.9
+Dąbrowa Górnicza,Wałbrzych,279.3
+Dąbrowa Górnicza,Kalisz,298.5
+Dąbrowa Górnicza,Legnica,270.5
+Dąbrowa Górnicza,Grudziądz,416.3
+Dąbrowa Górnicza,Jaworzno,26.0
+Dąbrowa Górnicza,Słupsk,642.8
+Dąbrowa Górnicza,Jastrzębie-Zdrój,83.6
+Dąbrowa Górnicza,Nowy Sącz,192.0
+Dąbrowa Górnicza,Siedlce,386.4
+Dąbrowa Górnicza,Jelenia Góra,306.7
+Dąbrowa Górnicza,Mysłowice,23.5
+Dąbrowa Górnicza,Piła,501.2
+Dąbrowa Górnicza,Ostrów Wielkopolski,234.7
+Dąbrowa Górnicza,Suwałki,578.8
+Elbląg,Płock,244.7
+Elbląg,Koszalin,262.1
+Elbląg,Tarnów,731.8
+Elbląg,Włocławek,273.4
+Elbląg,Chorzów,567.7
+Elbląg,Wałbrzych,620.5
+Elbląg,Kalisz,390.9
+Elbląg,Legnica,535.7
+Elbląg,Grudziądz,161.3
+Elbląg,Jaworzno,590.9
+Elbląg,Słupsk,194.2
+Elbląg,Jastrzębie-Zdrój,629.0
+Elbląg,Nowy Sącz,756.9
+Elbląg,Siedlce,375.6
+Elbląg,Jelenia Góra,613.4
+Elbląg,Mysłowice,588.4
+Elbląg,Piła,304.9
+Elbląg,Ostrów Wielkopolski,415.0
+Elbląg,Suwałki,330.2
+Płock,Koszalin,460.5
+Płock,Tarnów,463.3
+Płock,Włocławek,51.3
+Płock,Chorzów,299.2
+Płock,Wałbrzych,423.2
+Płock,Kalisz,164.4
+Płock,Legnica,414.4
+Płock,Grudziądz,166.0
+Płock,Jaworzno,322.4
+Płock,Słupsk,392.5
+Płock,Jastrzębie-Zdrój,360.5
+Płock,Nowy Sącz,488.4
+Płock,Siedlce,204.8
+Płock,Jelenia Góra,450.6
+Płock,Mysłowice,320.0
+Płock,Piła,250.9
+Płock,Ostrów Wielkopolski,188.5
+Płock,Suwałki,381.9
+Koszalin,Tarnów,869.3
+Koszalin,Włocławek,410.9
+Koszalin,Chorzów,705.3
+Koszalin,Wałbrzych,535.4
+Koszalin,Kalisz,425.7
+Koszalin,Legnica,469.1
+Koszalin,Grudziądz,298.8
+Koszalin,Jaworzno,728.4
+Koszalin,Słupsk,67.0
+Koszalin,Jastrzębie-Zdrój,766.5
+Koszalin,Nowy Sącz,894.4
+Koszalin,Siedlce,634.9
+Koszalin,Jelenia Góra,546.9
+Koszalin,Mysłowice,726.0
+Koszalin,Piła,167.9
+Koszalin,Ostrów Wielkopolski,419.6
+Koszalin,Suwałki,589.4
+Tarnów,Włocławek,475.7
+Tarnów,Chorzów,169.8
+Tarnów,Wałbrzych,422.3
+Tarnów,Kalisz,457.2
+Tarnów,Legnica,413.5
+Tarnów,Grudziądz,575.0
+Tarnów,Jaworzno,142.2
+Tarnów,Słupsk,801.5
+Tarnów,Jastrzębie-Zdrój,226.6
+Tarnów,Nowy Sącz,68.4
+Tarnów,Siedlce,363.4
+Tarnów,Jelenia Góra,449.7
+Tarnów,Mysłowice,155.4
+Tarnów,Piła,635.9
+Tarnów,Ostrów Wielkopolski,393.3
+Tarnów,Suwałki,659.9
+Włocławek,Chorzów,303.8
+Włocławek,Wałbrzych,427.8
+Włocławek,Kalisz,133.2
+Włocławek,Legnica,418.9
+Włocławek,Grudziądz,116.0
+Włocławek,Jaworzno,327.0
+Włocławek,Słupsk,342.5
+Włocławek,Jastrzębie-Zdrój,365.0
+Włocławek,Nowy Sącz,492.9
+Włocławek,Siedlce,272.5
+Włocławek,Jelenia Góra,455.1
+Włocławek,Mysłowice,324.5
+Włocławek,Piła,200.9
+Włocławek,Ostrów Wielkopolski,157.3
+Włocławek,Suwałki,455.0
+Chorzów,Wałbrzych,260.3
+Chorzów,Kalisz,292.8
+Chorzów,Legnica,251.5
+Chorzów,Grudziądz,410.6
+Chorzów,Jaworzno,32.9
+Chorzów,Słupsk,637.1
+Chorzów,Jastrzębie-Zdrój,64.4
+Chorzów,Nowy Sącz,193.9
+Chorzów,Siedlce,380.7
+Chorzów,Jelenia Góra,287.7
+Chorzów,Mysłowice,19.6
+Chorzów,Piła,473.9
+Chorzów,Ostrów Wielkopolski,197.8
+Chorzów,Suwałki,573.1
+Wałbrzych,Kalisz,195.0
+Wałbrzych,Legnica,70.9
+Wałbrzych,Grudziądz,461.5
+Wałbrzych,Jaworzno,273.2
+Wałbrzych,Słupsk,596.2
+Wałbrzych,Jastrzębie-Zdrój,269.2
+Wałbrzych,Nowy Sącz,434.2
+Wałbrzych,Siedlce,541.9
+Wałbrzych,Jelenia Góra,59.3
+Wałbrzych,Mysłowice,263.2
+Wałbrzych,Piła,349.9
+Wałbrzych,Ostrów Wielkopolski,179.5
+Wałbrzych,Suwałki,734.3
+Kalisz,Legnica,199.1
+Kalisz,Grudziądz,234.1
+Kalisz,Jaworzno,315.6
+Kalisz,Słupsk,460.6
+Kalisz,Jastrzębie-Zdrój,262.0
+Kalisz,Nowy Sącz,481.5
+Kalisz,Siedlce,370.2
+Kalisz,Jelenia Góra,235.4
+Kalisz,Mysłowice,313.1
+Kalisz,Piła,262.9
+Kalisz,Ostrów Wielkopolski,24.8
+Kalisz,Suwałki,524.5
+Legnica,Grudziądz,387.5
+Legnica,Jaworzno,278.5
+Legnica,Słupsk,530.1
+Legnica,Jastrzębie-Zdrój,274.5
+Legnica,Nowy Sącz,439.4
+Legnica,Siedlce,547.2
+Legnica,Jelenia Góra,83.2
+Legnica,Mysłowice,268.5
+Legnica,Piła,275.9
+Legnica,Ostrów Wielkopolski,184.8
+Legnica,Suwałki,739.5
+Grudziądz,Jaworzno,434.5
+Grudziądz,Słupsk,243.6
+Grudziądz,Jastrzębie-Zdrój,472.5
+Grudziądz,Nowy Sącz,600.4
+Grudziądz,Siedlce,380.0
+Grudziądz,Jelenia Góra,466.6
+Grudziądz,Mysłowice,432.0
+Grudziądz,Piła,158.1
+Grudziądz,Ostrów Wielkopolski,258.5
+Grudziądz,Suwałki,356.4
+Jaworzno,Słupsk,659.8
+Jaworzno,Jastrzębie-Zdrój,89.8
+Jaworzno,Nowy Sącz,166.6
+Jaworzno,Siedlce,403.4
+Jaworzno,Jelenia Góra,312.9
+Jaworzno,Mysłowice,18.4
+Jaworzno,Piła,499.1
+Jaworzno,Ostrów Wielkopolski,251.6
+Jaworzno,Suwałki,595.8
+Słupsk,Jastrzębie-Zdrój,698.4
+Słupsk,Nowy Sącz,826.3
+Słupsk,Siedlce,566.8
+Słupsk,Jelenia Góra,611.9
+Słupsk,Mysłowice,657.9
+Słupsk,Piła,172.7
+Słupsk,Ostrów Wielkopolski,484.4
+Słupsk,Suwałki,521.3
+Jastrzębie-Zdrój,Nowy Sącz,251.0
+Jastrzębie-Zdrój,Siedlce,443.1
+Jastrzębie-Zdrój,Jelenia Góra,311.5
+Jastrzębie-Zdrój,Mysłowice,80.1
+Jastrzębie-Zdrój,Piła,497.7
+Jastrzębie-Zdrój,Ostrów Wielkopolski,247.8
+Jastrzębie-Zdrój,Suwałki,635.4
+Nowy Sącz,Siedlce,473.2
+Nowy Sącz,Jelenia Góra,474.1
+Nowy Sącz,Mysłowice,179.7
+Nowy Sącz,Piła,660.2
+Nowy Sącz,Ostrów Wielkopolski,417.7
+Nowy Sącz,Suwałki,684.3
+Siedlce,Jelenia Góra,580.9
+Siedlce,Mysłowice,402.5
+Siedlce,Piła,464.2
+Siedlce,Ostrów Wielkopolski,393.1
+Siedlce,Suwałki,279.3
+Jelenia Góra,Mysłowice,303.3
+Jelenia Góra,Piła,354.9
+Jelenia Góra,Ostrów Wielkopolski,219.6
+Jelenia Góra,Suwałki,774.4
+Mysłowice,Piła,488.9
+Mysłowice,Ostrów Wielkopolski,249.7
+Mysłowice,Suwałki,593.9
+Piła,Ostrów Wielkopolski,241.1
+Piła,Suwałki,520.4
+Ostrów Wielkopolski,Suwałki,585.6
