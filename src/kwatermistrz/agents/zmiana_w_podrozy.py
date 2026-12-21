@@ -465,7 +465,7 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         if obiekt is not None:
             obiekt.liczba_wolnych_miejsc -= 1
         stary_obiekt = s.get(ObiektZakwaterowania, stara.id_obiektu)
-        if stary_obiekt is not None:
+        if stary_obiekt is not None and not stara.oferta_liteapi:
             stary_obiekt.liczba_wolnych_miejsc += 1
 
     # Podzadanie 150: aktualizacja planu delegacji

@@ -1,0 +1,40 @@
+{% extends "baza.html" %}
+{% block tytul %}Wyszukaj hotel – {{ d.id_delegacji }}{% endblock %}
+{% block tresc %}
+{% set adres = "/app/wnioski/" ~ d.id_delegacji ~ "/zakwaterowanie" %}
+<p><a href="{{ adres }}">← Zakwaterowanie</a></p>
+<h2>Wyszukaj hotel w Polsce</h2>
+<p>LiteAPI · 1 osoba · limit {{ limit | kwota }} za noc. Dodanie propozycji nie powoduje rezerwacji ani płatności.</p>
+{% if blad %}<p role="alert" class="bledy">{{ blad }}</p>{% endif %}
+<form method="post" action="{{ adres }}/hotele">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid">
+    <label>Miejscowość<input name="miasto" maxlength="100" required value="{{ dane.miasto }}"></label>
+    <label>Zameldowanie<input type="date" name="od" required value="{{ dane.od }}"></label>
+    <label>Wymeldowanie<input type="date" name="do" required value="{{ dane.do }}"></label>
+  </div>
+  <button type="submit">{{ "Spróbuj ponownie" if blad else "Szukaj hoteli" }}</button>
+</form>
+{% if wyniki is defined and not blad %}
+<h3>Oferty na pobyt od {{ dane.od }} do {{ dane.do }}</h3>
+{% if wyniki %}<p>Ofertę możesz dodać w ciągu 15 minut od wyszukania.</p>{% endif %}
+{% for o, token in wyniki %}
+<article>
+  <h4>{{ o.nazwa }}</h4>
+  <p>{{ o.adres }} · {{ o.miasto }}</p>
+  <p>Średnio {{ o.cena | kwota }} za noc · <strong>{{ o.suma | kwota }} za pobyt</strong>
+    {% if o.ponad_limit %}<strong class="ponad-limit">Ponad limit</strong>{% else %}W limicie{% endif %}</p>
+  <form method="post" action="{{ adres }}/hotele/dodaj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% if o.ponad_limit %}
+    <label>Uzasadnienie odstępstwa dla przełożonego<textarea name="uzasadnienie" required></textarea></label>
+    {% endif %}
+    <button type="submit">{{ "Dodaj i przekaż do decyzji przełożonego" if o.ponad_limit else "Dodaj do delegacji" }}</button>
+  </form>
+</article>
+{% else %}
+<p role="status">Brak ofert. Zmień miejscowość lub termin i wyszukaj ponownie.</p>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -204,6 +204,17 @@ with httpx.Client(
 
 ### Hotele – LiteAPI (sandbox)
 
+W lokalnym `.env` ustaw `KLUCZ_API_LITEAPI` na klucz sandbox uzyskany od PO.
+Po zmianie konfiguracji odtwórz kontener API. W Azure aplikacja korzysta z sekretu
+przekazywanego pod tą samą nazwą. Testy `tests/test_hotele.py` działają bez klucza i sieci.
+
+Jako delegowany otwórz zatwierdzony wniosek wymagający noclegu, a następnie
+**Zakwaterowanie → Wyszukaj hotel w LiteAPI**. Możesz zmienić miasto i daty.
+Wyszukiwarka sprawdza do 20 hoteli w Polsce dla jednej osoby i wyświetla najtańszą
+wycenę w PLN dla każdego hotelu. Wycena jest ważna przez 15 minut przy dodawaniu.
+Oferta w limicie trafia do propozycji. Przy przekroczeniu limitu wpisz uzasadnienie,
+aby przekazać wybór przełożonemu. W razie awarii ponów wyszukiwanie na tym samym formularzu.
+
 - Adres: `https://api.liteapi.travel/v3.0`, klucz w nagłówku `X-API-Key`. Klucz sandbox (zaczyna się od `sand_`)
   zwraca prawdziwe hotele i przykładowe ceny, ale nic nie rezerwuje i nie pobiera opłat.
 - Przydatne endpointy: `GET /data/hotels?countryCode=PL&cityName=Warsaw` (lista hoteli),
