@@ -8,7 +8,9 @@ Przebieg:
    - zapisać warianty jako `Przejazd` ze statusem `StatusRezerwacji.PROPOZYCJA`, jeden z `rekomendowany=True`
      i `uzasadnienie`,
    - zapisać decyzję: `ktx.decyzja(Decyzja(typ="Rekomendacja wariantu podróży", rodzaj="Probabilistyczna"
-     albo "Regułowa", liczba_wariantow=..., pewnosc=...))`.
+     albo "Regułowa", liczba_wariantow=..., pewnosc=...))`,
+   - S22IT1S0P2-208 (209): po zatwierdzeniu transakcji model AI pisze krótkie uzasadnienie rekomendacji
+     (`rekomendacje_ai.uzasadnij`); wariant i koszt pozostają z reguł, przy awarii zostaje uzasadnienie regułowe.
 2. Aktor wybiera wariant przez API (`api/organizacja.py`) → `wybor.transport` → `zapisz_wybor`:
    - wybrany wariant: status `WYBRANA`, przyczyna wyboru innego niż rekomendowany w `uzasadnienie`,
    - odrzucenie wszystkich (6a): status `DO_UZGODNIENIA`,
@@ -52,11 +54,16 @@ from ..podroze import (
     zgodny_transport,
 )
 from ..przynaleznosc import jednostka_delegacji
+from ..rekomendacje_ai import INSTRUKCJA_PRZEJAZDU, uzasadnij, z_modelu
 from .base import Agent, BladProcesu, Kontekst, pobierz_delegacje
 from .opoznienia import zlecenie_wycofane
 
 TYP_ODLEGLOSCI = "Wyznaczenie odległości trasy"
 TYP_KOSZTU = "Wyliczenie kosztu przejazdu"
+TYP_REKOMENDACJI = "Rekomendacja wariantu podróży"
+UZASADNIENIE_REGUL = "Rekomendacja zgodnej czasowo pary przejazdów i wnioskowanego transportu."
+UZASADNIENIE_ALTERNATYWY = "Wariant alternatywny do porównania."
+MAKS_ALTERNATYW_DLA_AI = 4
 
 
 def zablokuj_delegacje(s: Session, id_delegacji: str | None) -> Delegacja:
@@ -128,6 +135,56 @@ def zapisz_koszty(s: Session, d: Delegacja, ktx: Kontekst) -> None:
         )
 
 
+def _wariant_dla_ai(w: dict) -> dict:
+    """Dane wariantu do uzasadnienia przez model – bez danych osobowych i identyfikatorów delegacji."""
+    return {
+        "srodek_transportu": w["srodek_transportu"],
+        "przewoznik": w["przewoznik"],
+        "odjazd": w["godzina_odjazdu"].strftime("%H:%M"),
+        "przyjazd": w["przyjazd"].strftime("%d.%m %H:%M"),
+        "czas_min": w["czas_min"],
+        "liczba_przesiadek": w["liczba_przesiadek"],
+        "punktualnosc_proc": round(w["punktualnosc"] * 100),
+        "bezpieczenstwo_1_5": w["bezpieczenstwo"],
+        "koszt_zl": str(w["koszt"]) if w["koszt"] is not None else None,
+        "zgodny_ze_srodkiem_z_wniosku": w["zgodny_z_preferencja"],
+        "przyjazd_po_rozpoczeciu_zajec": w["spozniony"],
+    }
+
+
+def dane_dla_ai(grupa: list[dict], najlepszy: dict, rozpoczecie: datetime | None) -> dict:
+    alternatywy = [w for w in grupa if w is not najlepszy][:MAKS_ALTERNATYW_DLA_AI]
+    return {
+        "kierunek": najlepszy["kierunek"],
+        "trasa": f"{najlepszy['skad']} – {najlepszy['dokad']}",
+        "rozpoczecie_zajec": rozpoczecie.strftime("%d.%m %H:%M")
+        if rozpoczecie and najlepszy["kierunek"] == "Tam"
+        else None,
+        "rekomendowany": _wariant_dla_ai(najlepszy),
+        "alternatywy": [_wariant_dla_ai(w) for w in alternatywy],
+    }
+
+
+def zapis_uzasadnienia(id_przejazdu: int):
+    """Uzasadnienie modelu trafia do wariantu, jeśli ten nadal jest rekomendowaną propozycją."""
+
+    def zapisz(s: Session, tekst: str) -> None:
+        r = s.get(Przejazd, id_przejazdu)
+        if r is not None and r.rekomendowany and r.status == StatusRezerwacji.PROPOZYCJA:
+            r.uzasadnienie = tekst
+
+    return zapisz
+
+
+def usun_nieaktualne_uzasadnienia(rows: list[Przejazd]) -> None:
+    """Rekomendacja przeszła na inny wariant – uzasadnienie modelu nie może zostać przy poprzednim."""
+    for r in rows:
+        if not r.rekomendowany and r.status == StatusRezerwacji.PROPOZYCJA and z_modelu(r.uzasadnienie):
+            r.uzasadnienie = UZASADNIENIE_ALTERNATYWY
+        elif r.rekomendowany and r.status == StatusRezerwacji.PROPOZYCJA and r.uzasadnienie == UZASADNIENIE_ALTERNATYWY:
+            r.uzasadnienie = UZASADNIENIE_REGUL
+
+
 class AgentTransportu(Agent):
     id_agenta = "AG-04"
     nazwa = "transport"
@@ -182,7 +239,7 @@ class AgentTransportu(Agent):
             limit = deadline if kierunek == "Tam" else None
             oferty.sort(key=lambda p: ocena(p, data, limit))
             for p in oferty:
-                powod = "Wariant alternatywny do porównania."
+                powod = UZASADNIENIE_ALTERNATYWY
                 if not zgodny_transport(d, p.srodek_transportu):
                     powod = "Inny środek niż we wniosku — wybór wymaga zgody na zmianę i uzasadnienia."
                 if ocena(p, data, limit)[0]:
@@ -209,22 +266,27 @@ class AgentTransportu(Agent):
             if w["rekomendowany"]:
                 r = s.get(Przejazd, w["id_przejazdu"])
                 r.rekomendowany = True
-                r.uzasadnienie = "Rekomendacja zgodnej czasowo pary przejazdów i wnioskowanego transportu."
+                r.uzasadnienie = UZASADNIENIE_REGUL
         for kierunek in ("Tam", "Powrót"):
             grupa = [w for w in porownanie["warianty"] if w["kierunek"] == kierunek]
             najlepsze = next((w for w in grupa if w["rekomendowany"]), None)
-            ktx.decyzja(
-                Decyzja(
-                    typ="Rekomendacja wariantu podróży",
-                    wybrany_wariant=f"{kierunek}: {najlepsze['id_polaczenia']}"
-                    if najlepsze
-                    else f"{kierunek}: do uzgodnienia",
-                    liczba_wariantow=len(grupa),
-                    uzasadnienie="Zgodna czasowo para, preferowany transport i terminowość; następnie koszt, "
-                    "bezpieczeństwo, przesiadki, punktualność i czas.",
-                    decyzja_finansowa=True,
-                )
+            rekomendacja = Decyzja(
+                typ=TYP_REKOMENDACJI,
+                wybrany_wariant=f"{kierunek}: {najlepsze['id_polaczenia'] if najlepsze else 'do uzgodnienia'}",
+                liczba_wariantow=len(grupa),
+                uzasadnienie="Zgodna czasowo para, preferowany transport i terminowość; następnie koszt, "
+                "bezpieczeństwo, przesiadki, punktualność i czas.",
+                decyzja_finansowa=True,
             )
+            ktx.decyzja(rekomendacja)
+            if najlepsze is not None:  # S22IT1S0P2-208 (209): uzasadnienie modelu po zatwierdzeniu transakcji
+                uzasadnij(
+                    ktx,
+                    rekomendacja,
+                    INSTRUKCJA_PRZEJAZDU,
+                    dane_dla_ai(grupa, najlepsze, deadline),
+                    zapis_uzasadnienia(najlepsze["id_przejazdu"]),
+                )
             if najlepsze is None:
                 ktx.ostrzezenie(
                     f"Brak potwierdzonego wariantu zgodnego z preferencją i terminem: {kierunek}; konieczne uzgodnienie"
@@ -261,9 +323,15 @@ class AgentTransportu(Agent):
         poprzednie = [r for r in rows if r.status == StatusRezerwacji.WYBRANA]
         for r in rows:
             r.rekomendowany = r.id_przejazdu in rekomendowane
+        usun_nieaktualne_uzasadnienia(rows)  # S22IT1S0P2-208: inne kryterium – inny wariant rekomendowany
+        for r in rows:
             if wybor.odrzuc_wszystkie or r in wybrane:
                 r.status = StatusRezerwacji.DO_UZGODNIENIA if wybor.odrzuc_wszystkie else StatusRezerwacji.WYBRANA
-                r.uzasadnienie = wybor.uzasadnienie or "Zaakceptowano rekomendację"
+                powod = wybor.uzasadnienie or "Zaakceptowano rekomendację"
+                # S22IT1S0P2-208: wybrany wariant zostaje zapisany razem z uzasadnieniem rekomendacji
+                if not wybor.odrzuc_wszystkie and r.rekomendowany and r.uzasadnienie not in (None, powod):
+                    powod = f"{powod}\n{r.uzasadnienie}"
+                r.uzasadnienie = powod
         zaakceptowane = {f"{r.kierunek}: {r.id_polaczenia}" for r in wybrane}
         rekomendacje = s.scalars(
             select(LogDecyzji)
@@ -271,7 +339,7 @@ class AgentTransportu(Agent):
             .where(
                 LogOperacji.id_delegacji == d.id_delegacji,
                 LogOperacji.id_agenta == self.id_agenta,
-                LogDecyzji.typ_decyzji.in_(("Rekomendacja wariantu podróży", "Dodanie wariantu podróży")),
+                LogDecyzji.typ_decyzji.in_((TYP_REKOMENDACJI, "Dodanie wariantu podróży")),
             )
         )
         for wpis in rekomendacje:
@@ -406,8 +474,10 @@ class AgentTransportu(Agent):
         zapisz_odleglosc(s, d, ktx, odleglosc, powod_braku)
         zapisz_koszty(s, d, ktx)
         rekomendowane = {w["id_przejazdu"] for w in zestawienie(s, d)["warianty"] if w["rekomendowany"]}
-        for r in przejazdy(s, d):
+        rows = przejazdy(s, d)
+        for r in rows:
             r.rekomendowany = r.id_przejazdu in rekomendowane
+        usun_nieaktualne_uzasadnienia(rows)
         ktx.decyzja(
             Decyzja(
                 typ="Dodanie wariantu podróży",
