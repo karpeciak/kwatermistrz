@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
-from ..koszty_przejazdu import przelicz_koszty
+from ..koszty_przejazdu import przelicz_koszty, zaangazuj_koszt_przejazdu
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -258,6 +258,7 @@ class AgentTransportu(Agent):
         rekomendowane = {
             w["id_przejazdu"] for w in zestawienie(s, d, wybor.kryterium)["warianty"] if w["rekomendowany"]
         }
+        poprzednie = [r for r in rows if r.status == StatusRezerwacji.WYBRANA]
         for r in rows:
             r.rekomendowany = r.id_przejazdu in rekomendowane
             if wybor.odrzuc_wszystkie or r in wybrane:
@@ -285,6 +286,17 @@ class AgentTransportu(Agent):
                     "tresc": "Podróż wymaga dodatkowego uzgodnienia",
                 },
             )
+        if not wybor.odrzuc_wszystkie:
+            # S22IT1S0P2-248: w szacunku i budżecie koszt wybranych przejazdów zamiast stałych 200 zł
+            ktx.opis = "Wybór przejazdu: " + zaangazuj_koszt_przejazdu(s, d, poprzednie, wybrane)
+            j = jednostka_delegacji(s, d)
+            budzet = (
+                None
+                if j is None
+                else (j.budzet_delegacji or 0) - (j.budzet_wykorzystany or 0) - (j.budzet_wydatkowany or 0)
+            )
+            if budzet is not None and budzet < 0:
+                ktx.ostrzezenie(f"Po wyborze przejazdu budżet jednostki przekroczony o {-budzet:.2f} zł")
         ktx.decyzja(
             Decyzja(
                 typ="Zapis wyboru podróży",
