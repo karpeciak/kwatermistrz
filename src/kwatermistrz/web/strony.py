@@ -107,13 +107,17 @@ from ..podroze import (
     zestawienie,
     zrodlo_czasu_podrozy,
 )
-from ..przynaleznosc import dostep_do_przynaleznosci, historia_przynaleznosci, zmien_jednostke
+from ..przynaleznosc import (
+    dostep_do_przynaleznosci,
+    historia_przynaleznosci,
+    moze_zmienic_jednostke,
+    zmien_jednostke,
+)
 from ..sesje import CIASTECZKO, CZAS_SESJI, token_csrf, utworz_sesje
 from ..uprawnienia import (
     OdmowaDostepu,
     Operacja,
     jest_delegowanym,
-    jest_przelozonym,
     jest_zatwierdzajacym,
     moze,
     wymagaj_zatwierdzania,
@@ -744,8 +748,15 @@ def _widok_przynaleznosci(
         historia=wpisy,
         jednostki=jednostki,
         podwladni=podwladni,
-        moze_zmieniac=jest_przelozonym(uzytkownik, profil),
+        moze_zmieniac=moze_zmienic_jednostke(uzytkownik, profil),
         nazwy_jednostek={j.id_jednostki: j.nazwa for j in jednostki},
+        # S22IT1S0P2-167: kto wprowadził zmianę jednostki (operator w historii przynależności)
+        operatorzy={
+            z.id_zolnierza: f"{z.stopien} {z.imie_nazwisko}"
+            for z in s.scalars(
+                select(Zolnierz).where(Zolnierz.id_zolnierza.in_({w.id_operatora for w in wpisy if w.id_operatora}))
+            )
+        },
         komunikat=komunikat,
         blad=blad,
         formularz=formularz or {},
