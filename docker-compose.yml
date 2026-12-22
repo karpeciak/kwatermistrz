@@ -4,6 +4,7 @@ x-app: &app
   environment: &app-env
     DATABASE_URL: postgresql+psycopg://kwatermistrz:kwatermistrz@postgres:5432/kwatermistrz
     AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    CENY_EIC: ${CENY_EIC:-false}
   restart: unless-stopped
 
 x-agent: &agent

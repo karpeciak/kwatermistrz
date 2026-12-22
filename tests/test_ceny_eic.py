@@ -22,7 +22,7 @@ from kwatermistrz.agents.transport import AgentTransportu
 from kwatermistrz.api.main import app, get_broker
 from kwatermistrz.api.schemas import WniosekIn
 from kwatermistrz.api.wnioski import zarejestruj_wniosek
-from kwatermistrz.config import settings
+from kwatermistrz.config import Settings, settings
 from kwatermistrz.db import sesja
 from kwatermistrz.koszty_przejazdu import przelicz_koszty
 from kwatermistrz.messaging import Komunikat, Typ
@@ -296,6 +296,18 @@ def klient():
         k.broker = broker
         yield k
     app.dependency_overrides.clear()
+
+
+def test_domyslnie_wylaczone_bez_zapytan_i_bez_komunikatu(monkeypatch):
+    """Przegląd PO #75: po wdrożeniu nic nie pyta e-IC, dopóki PO nie ustawi CENY_EIC=true."""
+    monkeypatch.delenv("CENY_EIC", raising=False)
+    assert Settings(_env_file=None).ceny_eic is False
+    monkeypatch.setenv("CENY_EIC", "true")
+    assert Settings(_env_file=None).ceny_eic is True
+    wywolania = atrapa_pobierania(monkeypatch, KURSY)
+    ic = warianty_tam(zatwierdzona_delegacja(BrokerTestowy()))["PKP Intercity (IC)"]  # conftest: ceny_eic=False
+    assert wywolania == []
+    assert (ic.koszt, ic.zrodlo_ceny) == (Decimal("93.20"), None)
 
 
 @pytest.mark.parametrize(

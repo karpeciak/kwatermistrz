@@ -120,7 +120,7 @@ S22IT1S0P2-198, razem z przełącznikiem `wlacz_ai`). Nazwy wynikają ze zmienny
 | Azure AI Foundry, model `gpt-4.1-mini` | podpowiedzi i uzasadnienia agentów | `ADRES_API_MODELU`, `KLUCZ_API_MODELU`, `MODEL_AI` | S22IT1S0P2-198, -222 |
 | PKP PLK – Otwarte Dane Kolejowe | rozkłady jazdy pociągów | `KLUCZ_API_PLK` | S22IT1S0P2-229 |
 | LiteAPI (sandbox) | wyszukiwanie hoteli, bez prawdziwej rezerwacji | `KLUCZ_API_LITEAPI` | S22IT1S0P2-234 |
-| PKP Intercity – serwis e-IC | aktualne ceny biletów TLK/IC/EIC/EIP (bez klucza) | `CENY_EIC` (domyślnie `true`) | S22IT1S0P2-247 |
+| PKP Intercity – serwis e-IC | aktualne ceny biletów TLK/IC/EIC/EIP (bez klucza) | `CENY_EIC` (domyślnie `false`) | S22IT1S0P2-247 |
 
 ### Zasady wspólne
 
@@ -225,7 +225,10 @@ z której korzysta strona ebilet.intercity.pl (`api-gateway.intercity.pl/server/
   na kierunek i dzień, limit 5 s, z buforem (1 h, po błędzie 5 min). Przeliczanie kosztów czyta tylko bufor.
 - Gdy się nie uda: **„Nie udało się pobrać aktualnej ceny. Stawka liczona według km”** i koszt km × stawka (240).
   Gdy ceny pobrano, ale nie ma w nich kursu: „Brak ceny dla tego połączenia. Stawka liczona według km”.
-- Bez klucza i bez danych osobowych w zapytaniach. `CENY_EIC=false` wyłącza pobieranie.
+- Bez klucza i bez danych osobowych w zapytaniach.
+- **Domyślnie wyłączone** (`CENY_EIC=false`): koszt liczy się stawką za km, bez zapytań do e-IC i bez komunikatu.
+  Na produkcji włączamy po sprawdzeniu regulaminu serwisu i potwierdzeniu przez PO – polecenie w `infra/azure.md`.
+  Lokalnie: `CENY_EIC=true` w `.env` i ponowne utworzenie kontenera agenta (`docker compose up -d transport`).
 - Testy i CI tylko na atrapach (`conftest.py` wyłącza ceny e-IC, `tests/test_ceny_eic.py` używa `httpx.MockTransport`).
 
 ### Hotele – LiteAPI (sandbox)

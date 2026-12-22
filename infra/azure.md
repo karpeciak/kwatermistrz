@@ -113,6 +113,16 @@ w ukrytym polu i zapisuje ją tylko w Azure.
 | `klucz-transportu`, `klucz-zakwaterowania`, `klucz-organizatora` | `KLUCZ_API_*` | `kw-api` | losowe, wygenerowane w Azure (patrz niżej) |
 | `session-secret` | `SESSION_SECRET` | `kw-api` | losowy, podpisuje sesje i CSRF |
 
+**Ceny biletów z e-IC** (S22IT1S0P2-247) – zwykła zmienna, nie sekret. Domyślnie `false`; włączenie po sprawdzeniu
+regulaminu serwisu i potwierdzeniu przez PO. Ceny pobiera Agent Transportu, więc wystarczy `kw-agenci`:
+
+```powershell
+az containerapp update -g kwatermistrz-rg -n kw-agenci --set-env-vars CENY_EIC=true
+```
+
+`CENY_EIC=false` wyłącza je tak samo, bez wdrażania kodu. Gdy e-IC nie odpowiada, w logu `kw-agenci` jest ostrzeżenie
+„Ceny e-IC … niedostępne”.
+
 Gdy agent (np. Agent Transportu w `kw-agenci`) zacznie sam wołać PKP PLK lub LiteAPI, dodaj ten sam sekret
 również tej aplikacji.
 
