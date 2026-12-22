@@ -4,6 +4,13 @@ x-app: &app
   environment: &app-env
     DATABASE_URL: postgresql+psycopg://kwatermistrz:kwatermistrz@postgres:5432/kwatermistrz
     AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    WLACZ_AI: ${WLACZ_AI:-false}
+    PODPOWIEDZI_AI_WLACZONE: ${PODPOWIEDZI_AI_WLACZONE:-false}
+    ADRES_API_MODELU: ${ADRES_API_MODELU:-}
+    MODEL_AI: ${MODEL_AI:-gpt-41-mini}
+    KLUCZ_API_MODELU: ${KLUCZ_API_MODELU:-}
+    DZIENNY_LIMIT_WYWOLAN_MODELU: ${DZIENNY_LIMIT_WYWOLAN_MODELU:-100}
+    KOSZT_MODELU_ZA_MILION_TOKENOW: ${KOSZT_MODELU_ZA_MILION_TOKENOW:-0}
   restart: unless-stopped
 
 x-agent: &agent
