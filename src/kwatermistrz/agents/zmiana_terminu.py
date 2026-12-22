@@ -46,7 +46,7 @@ from ..models import (
     ZmianaTerminu,
     Zolnierz,
 )
-from ..podroze import nazwa_miejscowosci, ocena, przejazdy, przyjazd, zgodny_transport
+from ..podroze import nazwa_miejscowosci, ocena, polaczenie_jednej_delegacji, przejazdy, przyjazd, zgodny_transport
 from ..przynaleznosc import jednostka_delegacji
 from ..stawki import LIMIT_NOCLEGOWY
 from .base import BladProcesu, Kontekst
@@ -149,7 +149,7 @@ def _polaczenia(s: Session, skad: str, dokad: str) -> list[Polaczenie]:
     return [
         p
         for p in s.scalars(select(Polaczenie))
-        if not p.id_polaczenia.startswith("M-")  # oferty ręczne należą do innych delegacji
+        if not polaczenie_jednej_delegacji(p)  # oferty ręczne i własne dojazdy innych delegacji
         and nazwa_miejscowosci(p.skad) == nazwa_miejscowosci(skad)
         and nazwa_miejscowosci(p.dokad) == nazwa_miejscowosci(dokad)
         and p.czas_min > 0

@@ -59,8 +59,9 @@
   <fieldset>
     <legend><strong>Cel i miejsce</strong></legend>
     <div class="grid">
-      <label>Cel wyjazdu *
-        <input name="cel_wyjazdu" list="cele-wyjazdu" required value="{{ w.get('cel_wyjazdu') or '' }}"
+      <label for="cel-wyjazdu">Cel wyjazdu *
+        <input id="cel-wyjazdu" name="cel_wyjazdu" list="cele-wyjazdu" required maxlength="2000"
+               value="{{ w.get('cel_wyjazdu') or '' }}"
                placeholder="np. szkolenie, kurs, odprawa"{{ aria("cel_wyjazdu") }}>
         {{ blad("cel_wyjazdu") }}
       </label>
@@ -70,6 +71,18 @@
         {{ blad("miejsce_docelowe") }}
       </label>
     </div>
+    {% if podpowiedzi_ai_wlaczone %}
+    <div>
+      <button type="button" class="secondary"
+              hx-post="/app/wnioski/nowy/podpowiedzi-celu"
+              hx-include="[name='id_przedsiewziecia'], [name='cel_wyjazdu']"
+              hx-target="#podpowiedzi-celu" hx-swap="innerHTML" hx-disabled-elt="this">
+        Poproś AI o podpowiedzi
+      </button>
+      <small>Wyślemy opis celu i dane wybranego przedsięwzięcia. Numery dokumentów, telefony i e-maile ukryjemy, nie wpisuj nazwisk. Podpowiedź jest opcjonalna.</small>
+      <div id="podpowiedzi-celu" aria-live="polite"></div>
+    </div>
+    {% endif %}
     <details class="pomoc-pola">
       <summary>Wyszukaj miejscowość</summary>
       <button type="button" class="secondary" hx-get="/app/miejscowosci" hx-include="#miejsce-docelowe"
@@ -173,6 +186,14 @@
       document.getElementById("dane-pojazdu").hidden = !prywatny;
     };
     pole("srodek_transportu").addEventListener("change", pojazd);
+    document.getElementById("podpowiedzi-celu")?.addEventListener("click", (e) => {
+      const przycisk = e.target.closest(".podpowiedz-celu");
+      if (!przycisk) return;
+      const cel = pole("cel_wyjazdu");
+      cel.value = przycisk.dataset.podpowiedz;
+      cel.dispatchEvent(new Event("input", { bubbles: true }));
+      cel.focus();
+    });
     pole("data_powrotu").min = pole("data_wyjazdu").value;
     pojazd();
   })();

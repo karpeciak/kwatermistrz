@@ -95,6 +95,7 @@ from ..models import (
     Zakwaterowanie,
     Zolnierz,
 )
+from ..podpowiedzi_celu import NiepoprawnePodpowiedzi, PodpowiedziNiedostepne, przygotuj
 from ..podroze import (
     DOMYSLNA_OCENA_BEZPIECZENSTWA,
     DOMYSLNA_PUNKTUALNOSC,
@@ -952,7 +953,40 @@ def nowy_wniosek(request: Request, s: Session = Depends(get_sesja), uzytkownik: 
         **kontekst,
         w=w,
         klucz_idempotencji=klucz_idempotencji,
+        podpowiedzi_ai_wlaczone=settings.podpowiedzi_ai_wlaczone,
     )
+
+
+@router.post("/wnioski/nowy/podpowiedzi-celu", response_class=HTMLResponse)
+def podpowiedzi_celu(
+    request: Request,
+    id_przedsiewziecia: str = Form(""),
+    cel_wyjazdu: str = Form(""),
+    s: Session = Depends(get_sesja),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    """Generuje sam fragment podpowiedzi; nie zapisuje wniosku ani wersji roboczej."""
+    if not settings.podpowiedzi_ai_wlaczone:
+        raise HTTPException(404, "Podpowiedzi AI są wyłączone")
+    przedsiewziecie = s.get(Przedsiewziecie, id_przedsiewziecia) if id_przedsiewziecia else None
+    cel_wyjazdu = cel_wyjazdu.strip()
+    kontekst = {"podpowiedzi": [], "komunikat": None, "blad": None}
+    status = 200
+    if przedsiewziecie is None or not cel_wyjazdu or len(cel_wyjazdu) > 2000:
+        kontekst["blad"] = "Wybierz przedsięwzięcie i wpisz cel wyjazdu."
+        status = 422
+    else:
+        try:
+            kontekst["podpowiedzi"] = przygotuj(cel_wyjazdu, przedsiewziecie)
+            if not kontekst["podpowiedzi"]:
+                kontekst["komunikat"] = "Model nie znalazł trafnej podpowiedzi."
+        except PodpowiedziNiedostepne:
+            kontekst["blad"] = "Podpowiedzi są teraz niedostępne."
+        except NiepoprawnePodpowiedzi:
+            kontekst["blad"] = "Nie udało się przygotować podpowiedzi."
+    odpowiedz = szablony.TemplateResponse(request, "_podpowiedzi_celu.html", kontekst)
+    odpowiedz.status_code = status
+    return odpowiedz
 
 
 @router.post("/wnioski/nowy")
@@ -1113,6 +1147,7 @@ def podsumowanie_wniosku(
             bledy=bledy,
             bledy_pol=bledy_pol,
             klucz_idempotencji=klucz_idempotencji,
+            podpowiedzi_ai_wlaczone=settings.podpowiedzi_ai_wlaczone,
         )
         return strona(request, s, "nowy_wniosek.html", uzytkownik, **kontekst)
     liczba_dni = (parsuj_date(w["data_powrotu"]) - parsuj_date(w["data_wyjazdu"])).days + 1
@@ -1176,6 +1211,7 @@ def rezygnacja_z_wersji_roboczej(
         przedsiewziecia=s.scalars(select(Przedsiewziecie).order_by(Przedsiewziecie.data_rozpoczecia)).all(),
         jednostka=s.get(Jednostka, uzytkownik.id_jednostki),
         komunikat="Usunięto wersję roboczą – możesz zacząć nowy wniosek.",
+        podpowiedzi_ai_wlaczone=settings.podpowiedzi_ai_wlaczone,
     )
     return strona(request, s, "nowy_wniosek.html", uzytkownik, **kontekst)
 

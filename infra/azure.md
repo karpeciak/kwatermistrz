@@ -146,7 +146,7 @@ az containerapp secret list -g kwatermistrz-rg -n kw-api --query "[].name" -o ts
   bez usuwania klucza (agenci wracają do reguł):
   ```powershell
   az containerapp update -g kwatermistrz-rg -n kw-agenci --set-env-vars WLACZ_AI=true KOSZT_MODELU_ZA_MILION_TOKENOW=0.80
-  az containerapp update -g kwatermistrz-rg -n kw-api --set-env-vars WLACZ_AI=true KOSZT_MODELU_ZA_MILION_TOKENOW=0.80
+  az containerapp update -g kwatermistrz-rg -n kw-api --set-env-vars WLACZ_AI=true PODPOWIEDZI_AI_WLACZONE=true KOSZT_MODELU_ZA_MILION_TOKENOW=0.80
   ```
   `KOSZT_MODELU_ZA_MILION_TOKENOW` jest stawką szacunkową dla łącznej liczby tokenów; po zmianie modelu lub
   cennika trzeba ją zaktualizować, aby panel administratora nie pokazywał kosztu `0`.

@@ -8,6 +8,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_baza.as_posix()}"
 os.environ["POLACZ_BROKER"] = "false"
 # S22IT1S0P2-198: testy nigdy nie wołają prawdziwego modelu, nawet gdy lokalny .env ma WLACZ_AI=true i klucz
 os.environ["WLACZ_AI"] = "false"
+os.environ["PODPOWIEDZI_AI_WLACZONE"] = "false"
 
 import pytest  # noqa: E402
 

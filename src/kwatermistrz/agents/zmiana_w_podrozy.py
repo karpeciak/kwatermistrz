@@ -62,7 +62,7 @@ from ..models import (
     ZmianaUslugi,
     Zolnierz,
 )
-from ..podroze import nazwa_miejscowosci, ocena, przyjazd, termin
+from ..podroze import nazwa_miejscowosci, ocena, polaczenie_jednej_delegacji, przyjazd, termin
 from ..przynaleznosc import jednostka_delegacji
 from ..rekomendacje_ai import INSTRUKCJA_PLANU_ZASTEPCZEGO, ZNACZNIK_AI, uzasadnienie_z_odpowiedzi
 from ..stawki import LIMIT_NOCLEGOWY
@@ -252,7 +252,7 @@ def zastepcze_przejazdy(
     budzet = dostepny_budzet(s, d)
     oferty = []
     for p in s.scalars(select(Polaczenie)):
-        if p.id_polaczenia == r.id_polaczenia or p.id_polaczenia.startswith("M-") or not poprawne_polaczenie(p):
+        if p.id_polaczenia == r.id_polaczenia or polaczenie_jednej_delegacji(p) or not poprawne_polaczenie(p):
             continue
         if nazwa_miejscowosci(p.skad) != nazwa_miejscowosci(skad) or nazwa_miejscowosci(p.dokad) != nazwa_miejscowosci(
             dokad
