@@ -72,8 +72,18 @@ def zgodny_transport(d: Delegacja, srodek: str) -> bool:
 # S22IT1S0P2-245: punktualność i ocena bezpieczeństwa to szacunek systemu – ekran pokazuje je tylko do odczytu.
 # Rozkład PKP PLK ich nie podaje; formularze nie pozwalają ich zmieniać (wcześniej -27 i -229 miały pola edytowalne).
 DOMYSLNA_PUNKTUALNOSC = Decimal("85")
+POJAZD_PRYWATNY = "samochód prywatny"
 DOMYSLNA_OCENA_BEZPIECZENSTWA = 5
 POLA_OCENY_SYSTEMU = ("punktualnosc", "ocena_bezpieczenstwa")
+
+# Połączenia utworzone dla jednej delegacji leżą w tej samej tabeli co wspólna ewidencja połączeń
+PREFIKS_OFERTY = "M-"  # oferta ręczna albo kurs dodany z rozkładu PKP PLK
+PREFIKS_WLASNY = "W-"  # S22IT1S0P2-246: własny dojazd samochodem prywatnym
+
+
+def polaczenie_jednej_delegacji(p: Polaczenie) -> bool:
+    """Połączenie konkretnej delegacji, a nie wspólnej ewidencji – agenci nie proponują go innym delegacjom."""
+    return p.id_polaczenia.startswith((PREFIKS_OFERTY, PREFIKS_WLASNY))
 
 
 class WariantPodrozyIn(BaseModel):
@@ -99,7 +109,7 @@ class WariantPodrozyIn(BaseModel):
 
     @property
     def id_polaczenia(self) -> str:
-        return "M-" + self.klucz.hex[:18]
+        return PREFIKS_OFERTY + self.klucz.hex[:18]
 
 
 class WariantRozkladuIn(WariantPodrozyIn):
@@ -187,6 +197,8 @@ def czas_podrozy_z_przejazdow(s: Session, d: Delegacja) -> dict:
         .join(Polaczenie, Polaczenie.id_polaczenia == Przejazd.id_polaczenia)
         .where(Przejazd.id_delegacji == d.id_delegacji, Przejazd.status == StatusRezerwacji.WYBRANA)
     ).all():
+        if r.srodek_transportu == POJAZD_PRYWATNY:
+            continue  # S22IT1S0P2-246: godziny własnego dojazdu są orientacyjne – czas podaje delegowany
         # Z dokładnością do minuty – jak formularz rozliczenia (datetime-local); dane sprzed #55 mogą mieć sekundy
         odjazd = datetime.combine(r.data_przejazdu, pol.godzina_odjazdu).replace(second=0, microsecond=0)
         przyjazd = odjazd + timedelta(minutes=pol.czas_min)
