@@ -29,7 +29,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -310,9 +310,15 @@ def _zapytaj(klient: KlientModelu, instrukcja: str, dane: dict[str, Any], max_to
     return odpowiedz
 
 
-def _nie_zmieniono_wyniku_regul(wynik: Decyzja, regulowa: Decyzja) -> None:
-    """Model może uzupełnić uzasadnienie, ale nie może nadpisać decyzji podjętej według reguł."""
-    chronione = ("typ", "wybrany_wariant", "liczba_wariantow", "decyzja_finansowa")
+def _nie_zmieniono_wyniku_regul(wynik: Decyzja, regulowa: Decyzja, dozwolone_warianty: Collection[str] = ()) -> None:
+    """Model może uzupełnić uzasadnienie, ale nie może nadpisać decyzji podjętej według reguł.
+
+    S22IT1S0P2-203: gdy reguły przygotowały listę dopuszczalnych wariantów (`dozwolone_warianty`), model może
+    wskazać jeden z nich – nigdy wariant spoza listy ani zmianę pozostałych pól.
+    """
+    chronione = ["typ", "liczba_wariantow", "decyzja_finansowa"]
+    if not (dozwolone_warianty and wynik.wybrany_wariant in dozwolone_warianty):
+        chronione.append("wybrany_wariant")
     if any(getattr(wynik, pole) != getattr(regulowa, pole) for pole in chronione):
         raise ValueError("zmiana wyniku regułowego przez odpowiedź modelu")
 
@@ -333,8 +339,12 @@ def decyzja_z_ai(
     dane: dict[str, Any],
     zastosuj: Callable[[dict[str, Any], Decyzja], Decyzja],
     max_tokens: int = 300,
+    dozwolone_warianty: Collection[str] = (),
 ) -> Decyzja:
-    """Decyzja modelu albo – przy wyłączonej warstwie, awarii lub złej odpowiedzi – decyzja regułowa."""
+    """Decyzja modelu albo – przy wyłączonej warstwie, awarii lub złej odpowiedzi – decyzja regułowa.
+
+    `dozwolone_warianty` (S22IT1S0P2-203): warianty dopuszczone przez reguły, spośród których model może wybrać.
+    """
     try:
         klient = klient_modelu()
     except ImportError:
@@ -345,7 +355,7 @@ def decyzja_z_ai(
         odp = _zapytaj(klient, instrukcja, dane, max_tokens)
         pewnosc = odczytaj_pewnosc(odp.dane)
         wynik = zastosuj(odp.dane, regulowa)
-        _nie_zmieniono_wyniku_regul(wynik, regulowa)
+        _nie_zmieniono_wyniku_regul(wynik, regulowa, dozwolone_warianty)
     except BladModelu as e:
         return _wedlug_regul(regulowa, f"model niedostępny – {e}")
     except (ValueError, KeyError, TypeError) as e:

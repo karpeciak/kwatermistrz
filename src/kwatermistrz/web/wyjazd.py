@@ -36,6 +36,7 @@ from ..api.organizacja import (
     OczekiwanieIn,
     OdpowiedzNaZmianeIn,
     WyborAlternatywyIn,
+    ZatwierdzeniePlanuIn,
     ZmianaTerminuIn,
     opis_zmiany,
     porownanie_planow,
@@ -47,6 +48,7 @@ from ..api.organizacja import (
     przyjmij_wybor,
     przyjmij_wybor_alternatywy,
     przyjmij_wybor_obiektu,
+    przyjmij_zatwierdzenie_planu,
     przyjmij_zmiane_terminu,
 )
 from ..api.zaleznosci import chron_formularze, dostep_do_podrozy, get_broker, get_sesja, sprawdz_csrf
@@ -59,6 +61,7 @@ from ..models import (
     Przejazd,
     Status,
     StatusRezerwacji,
+    StatusZmianyUslugi,
     Zakwaterowanie,
     Zolnierz,
 )
@@ -775,17 +778,26 @@ async def odrzuc_zakwaterowanie(
 
 WYNIK_AKCEPTACJA = "zmiana-zaakceptowana"
 WYNIK_ODRZUCENIE_ZMIANY = "zmiana-odrzucona"
+WYNIK_ODRZUCENIE_PROPOZYCJI = "propozycja-odrzucona"  # S22IT1S0P2-203 (4a–5a)
+WYNIK_ZATWIERDZENIE_PLANU = "plan-zatwierdzony"  # S22IT1S0P2-203 (2a)
+WYNIK_ODMOWA_PLANU = "plan-odrzucony"
 KOMUNIKATY_ZMIANY = {
     WYNIK_AKCEPTACJA: "Akceptacja przekazana – system zaktualizuje plan i dokumentację delegacji oraz poinformuje "
     "przełożonego.",
     WYNIK_ODRZUCENIE_ZMIANY: "Odrzucenie przekazane – sprawę przejmie osoba dyżurna jednostki.",
+    WYNIK_ODRZUCENIE_PROPOZYCJI: "Odrzucenie przekazane – za chwilę zobaczysz pozostałe warianty zastępcze do wyboru.",
+    WYNIK_ZATWIERDZENIE_PLANU: "Zgoda przekazana – propozycja trafi do delegowanego.",
+    WYNIK_ODMOWA_PLANU: "Odmowa przekazana – sprawę przejmie osoba dyżurna jednostki.",
 }
 
 
 def dane_zmian(s: Session, d: Delegacja) -> dict:
     zmiany = [opis_zmiany(s, z) for z in zmiany_uslug(s, d)]
     return dict(
-        d=d, zmiany=zmiany, oczekujaca=next((z for z in zmiany if z["status"] == "oczekuje na odpowiedź"), None)
+        d=d,
+        zmiany=zmiany,
+        oczekujaca=next((z for z in zmiany if z["status"] == StatusZmianyUslugi.OCZEKUJE), None),
+        plan_do_zatwierdzenia=next((z for z in zmiany if z["status"] == StatusZmianyUslugi.DO_ZATWIERDZENIA), None),
     )
 
 
@@ -811,18 +823,27 @@ async def odpowiedz_na_zmiane_w_podrozy(
     id_zmiany: str = Form(""),
     odpowiedz: str = Form(""),
     uzasadnienie: str = Form(""),
+    id_wariantu: str = Form(""),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
 ):
-    """Akceptacja albo odrzucenie rozwiązania zastępczego przez delegowanego."""
+    """Akceptacja albo odrzucenie rozwiązania zastępczego przez delegowanego (203: także wybór z pozostałych)."""
     d = dostep_do_podrozy(s, id_delegacji, uzytkownik)
     formularz = await request.form()
     sprawdz_csrf(request, request.headers.get("X-CSRF-Token") or formularz.get("csrf"))
     akceptacja = odpowiedz == "akceptuje"
     try:
         dane = OdpowiedzNaZmianeIn(
-            id_zmiany=_na_liczbe(id_zmiany) or 0, akceptacja=akceptacja, uzasadnienie=uzasadnienie
+            id_zmiany=_na_liczbe(id_zmiany) or 0,
+            akceptacja=akceptacja,
+            uzasadnienie=uzasadnienie,
+            id_wariantu=_na_liczbe(id_wariantu) if akceptacja else None,
+        )
+        zmiana = next((z for z in zmiany_uslug(s, d) if z.id_zmiany == dane.id_zmiany), None)
+        pozostale = opis_zmiany(s, zmiana)["warianty"] if zmiana is not None else []
+        mial_propozycje = zmiana is not None and (
+            zmiana.id_przejazdu_zastepczego or zmiana.id_zakwaterowania_zastepczego
         )
         await przyjmij_odpowiedz_na_zmiane(s, broker, id_delegacji, uzytkownik, dane)
     except (ValidationError, HTTPException) as e:
@@ -832,7 +853,40 @@ async def odpowiedz_na_zmiane_w_podrozy(
         return strona(
             request, s, "zmiana_w_podrozy.html", uzytkownik, **dane_zmian(s, d), komunikat=komunikat, blad=True
         )
-    wynik = WYNIK_AKCEPTACJA if akceptacja else WYNIK_ODRZUCENIE_ZMIANY
+    if akceptacja:
+        wynik = WYNIK_AKCEPTACJA
+    else:
+        wynik = WYNIK_ODRZUCENIE_PROPOZYCJI if mial_propozycje and pozostale else WYNIK_ODRZUCENIE_ZMIANY
+    return RedirectResponse(f"/app/wnioski/{id_delegacji}/zmiana-w-podrozy?wynik={wynik}", status_code=303)
+
+
+@router.post("/wnioski/{id_delegacji}/zmiana-w-podrozy/zatwierdzenie", response_class=HTMLResponse)
+async def zatwierdzenie_planu_zastepczego(
+    id_delegacji: str,
+    request: Request,
+    id_zmiany: str = Form(""),
+    decyzja: str = Form(""),
+    uzasadnienie: str = Form(""),
+    s: Session = Depends(get_sesja),
+    broker: Broker = Depends(get_broker),
+    uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
+):
+    """S22IT1S0P2-203 (2a): przełożony zatwierdza propozycję wybraną przez model z niską pewnością albo odmawia."""
+    d = dostep_do_podrozy(s, id_delegacji, uzytkownik)
+    formularz = await request.form()
+    sprawdz_csrf(request, request.headers.get("X-CSRF-Token") or formularz.get("csrf"))
+    zgoda = decyzja == "zgoda"
+    try:
+        dane = ZatwierdzeniePlanuIn(id_zmiany=_na_liczbe(id_zmiany) or 0, zgoda=zgoda, uzasadnienie=uzasadnienie)
+        await przyjmij_zatwierdzenie_planu(s, broker, id_delegacji, uzytkownik, dane)
+    except (ValidationError, HTTPException) as e:
+        if isinstance(e, HTTPException) and e.status_code not in (404, 409):
+            raise
+        komunikat = str(e.detail) if isinstance(e, HTTPException) else "Wskaż propozycję, którą zatwierdzasz."
+        return strona(
+            request, s, "zmiana_w_podrozy.html", uzytkownik, **dane_zmian(s, d), komunikat=komunikat, blad=True
+        )
+    wynik = WYNIK_ZATWIERDZENIE_PLANU if zgoda else WYNIK_ODMOWA_PLANU
     return RedirectResponse(f"/app/wnioski/{id_delegacji}/zmiana-w-podrozy?wynik={wynik}", status_code=303)
 
 

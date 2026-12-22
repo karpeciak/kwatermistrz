@@ -48,6 +48,8 @@ class Typ:
     # Zmiana usługi w trakcie podróży zgłoszona przez dostawcę (S22IT1S0P2-34)
     ZMIANA_USLUGI = "zdarzenie.zmiana_uslugi"
     DECYZJA_ZMIANY_USLUGI = "decyzja.zmiana_uslugi"
+    # Przełożony zatwierdza plan zastępczy wybrany przez model z niską pewnością (S22IT1S0P2-203, 2a)
+    DECYZJA_PLANU_ZASTEPCZEGO = "decyzja.plan_zastepczy"
     # Opóźnienie realizacji zlecenia – oczekiwanie albo rezygnacja delegowanego (S22IT1S0P2-42)
     DECYZJA_OCZEKIWANIA = "decyzja.oczekiwanie_na_zlecenie"
     # Aktualizacja planu delegacji po zmianie terminu zadania (S22IT1S0P2-41)

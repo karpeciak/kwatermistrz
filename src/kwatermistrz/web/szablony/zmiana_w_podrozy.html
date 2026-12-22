@@ -1,6 +1,7 @@
 {% extends "baza.html" %}
 {% block tytul %}Zmiana w podróży – {{ d.id_delegacji }}{% endblock %}
 {% block tresc %}
+{% from "_uzasadnienie.html" import uzasadnienie %}
 <p><a href="/app/wnioski/{{ d.id_delegacji }}">← Wniosek {{ d.id_delegacji }}</a></p>
 
 <div class="naglowek-strony">
@@ -12,16 +13,48 @@
 <p class="{{ 'bledy' if blad else 'komunikat' }}" role="{{ 'alert' if blad else 'status' }}">{{ komunikat }}</p>
 {% endif %}
 
-{# S22IT1S0P2-34 (149): powiadomienie o zmianie z rozwiązaniem zastępczym i terminem odpowiedzi #}
+{# S22IT1S0P2-203 (2a): pewność wyboru modelu poniżej progu – przełożony zatwierdza propozycję przed wysłaniem #}
+{% if plan_do_zatwierdzenia %}
+<article class="komunikat ostrzezenie">
+  <header><strong>Plan zastępczy czeka na zatwierdzenie przełożonego</strong></header>
+  <dl class="podsumowanie">
+    <dt>Zdarzenie</dt><dd>{{ plan_do_zatwierdzenia.rodzaj_zdarzenia }} – {{ plan_do_zatwierdzenia.usluga_objeta_zmiana }}</dd>
+    <dt>Proponowany wariant</dt><dd><strong>{{ plan_do_zatwierdzenia.rozwiazanie_zastepcze }}</strong>
+      {% if plan_do_zatwierdzenia.uzasadnienie %}{{ uzasadnienie(plan_do_zatwierdzenia.uzasadnienie) }}{% endif %}</dd>
+    <dt>Pewność wyboru</dt><dd>{{ (plan_do_zatwierdzenia.pewnosc_ai * 100) | round | int }}% <small>(próg {{ (prog_pewnosci * 100) | int }}%)</small></dd>
+    <dt>Koszt</dt><dd>{{ plan_do_zatwierdzenia.koszt | kwota }}, zgodność z limitem: {{ plan_do_zatwierdzenia.zgodnosc_z_limitem }}</dd>
+  </dl>
+  {% if uzytkownik.id_zolnierza != d.id_zolnierza %}
+  <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/zmiana-w-podrozy/zatwierdzenie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="id_zmiany" value="{{ plan_do_zatwierdzenia.id_zmiany }}">
+    <label for="uwagi-przelozonego">Uwagi <small>(opcjonalnie)</small>
+      <textarea id="uwagi-przelozonego" name="uzasadnienie" rows="2" maxlength="500"></textarea>
+    </label>
+    <div role="group">
+      <button type="submit" name="decyzja" value="zgoda">Zatwierdzam – wyślij delegowanemu</button>
+      <button type="submit" name="decyzja" value="odmowa" class="secondary">Nie zatwierdzam – przekaż osobie dyżurnej</button>
+    </div>
+  </form>
+  {% else %}
+  <p>System przygotował propozycję – przed wysłaniem do Ciebie sprawdza ją przełożony.</p>
+  {% endif %}
+</article>
+{% endif %}
+
+{# S22IT1S0P2-34 (149) + S22IT1S0P2-203 (206): propozycja z uzasadnieniem, po odrzuceniu – pozostałe warianty #}
 {% if oczekujaca %}
 <article class="komunikat ostrzezenie">
   <header><strong>Dostawca zgłosił zmianę: {{ oczekujaca.rodzaj_zdarzenia }}</strong></header>
   <dl class="podsumowanie">
     <dt>Usługa objęta zmianą</dt><dd>{{ oczekujaca.usluga_objeta_zmiana }}</dd>
     <dt>Data zdarzenia</dt><dd>{{ oczekujaca.data_zdarzenia.strftime('%d.%m.%Y') }}</dd>
+    {% if oczekujaca.rozwiazanie_zastepcze %}
     <dt>Rozwiązanie zastępcze</dt><dd><strong>{{ oczekujaca.rozwiazanie_zastepcze }}</strong></dd>
+    {% if oczekujaca.uzasadnienie %}<dt>Dlaczego ten wariant</dt><dd>{{ uzasadnienie(oczekujaca.uzasadnienie) }}</dd>{% endif %}
     <dt>Koszt</dt><dd>{{ oczekujaca.koszt | kwota }}</dd>
     <dt>Zgodność z limitem</dt><dd>{{ oczekujaca.zgodnosc_z_limitem }}</dd>
+    {% endif %}
     <dt>Termin odpowiedzi</dt><dd>{{ oczekujaca.termin_odpowiedzi | czas }}</dd>
   </dl>
   {% if uzytkownik.id_zolnierza == d.id_zolnierza %}
@@ -29,12 +62,31 @@
   <form method="post" action="/app/wnioski/{{ d.id_delegacji }}/zmiana-w-podrozy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="id_zmiany" value="{{ oczekujaca.id_zmiany }}">
+    {% if not oczekujaca.rozwiazanie_zastepcze and oczekujaca.warianty %}
+    <fieldset>
+      <legend>Pozostałe warianty zastępcze – wybierz jeden</legend>
+      {% for w in oczekujaca.warianty %}
+      <label>
+        <input type="radio" name="id_wariantu" value="{{ w.id }}" required>
+        <strong>{{ w.opis }}</strong> – {{ w.koszt | kwota }}
+        {% if w.uzasadnienie %}{{ uzasadnienie(w.uzasadnienie) }}{% endif %}
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
     <label for="uzasadnienie">Uwagi <small>(opcjonalnie)</small>
       <textarea id="uzasadnienie" name="uzasadnienie" rows="2" maxlength="500"></textarea>
     </label>
     <div role="group">
+      {% if oczekujaca.rozwiazanie_zastepcze %}
       <button type="submit" name="odpowiedz" value="akceptuje">Akceptuję rozwiązanie zastępcze</button>
-      <button type="submit" name="odpowiedz" value="odrzucam" class="secondary">Odrzucam – przekaż osobie dyżurnej</button>
+      <button type="submit" name="odpowiedz" value="odrzucam" class="secondary" formnovalidate>
+        {% if oczekujaca.warianty %}Odrzucam – pokaż inne warianty{% else %}Odrzucam – przekaż osobie dyżurnej{% endif %}
+      </button>
+      {% else %}
+      <button type="submit" name="odpowiedz" value="akceptuje">Wybieram zaznaczony wariant</button>
+      <button type="submit" name="odpowiedz" value="odrzucam" class="secondary" formnovalidate>Odrzucam wszystkie – przekaż osobie dyżurnej</button>
+      {% endif %}
     </div>
   </form>
   {% else %}

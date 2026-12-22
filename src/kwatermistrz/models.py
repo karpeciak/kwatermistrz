@@ -88,6 +88,8 @@ class StatusZmianyUslugi:
     ZAAKCEPTOWANA = "zaakceptowana"  # plan i dokumentacja zaktualizowane, przełożony poinformowany
     U_DYZURNEGO = "u osoby dyżurnej"  # brak rozwiązania, odrzucenie albo brak odpowiedzi w terminie
     BEZ_ZMIAN = "bez zmian"  # zmiana nie wymaga rozwiązania zastępczego – tylko informacja
+    # S22IT1S0P2-203 (2a): pewność wyboru modelu poniżej progu – propozycja czeka na przełożonego przed wysłaniem
+    DO_ZATWIERDZENIA = "do zatwierdzenia przełożonego"
 
 
 class StatusRozliczenia:
@@ -329,6 +331,10 @@ class ZmianaUslugi(Base):
     status: Mapped[str] = mapped_column(String(30))
     data_odpowiedzi: Mapped[datetime | None] = mapped_column(DateTime)
     id_dyzurnego: Mapped[str | None] = mapped_column(String(20))
+    # S22IT1S0P2-203: identyfikatory wariantów zastępczych przygotowanych przez reguły (kolejność reguł)
+    # i pewność wyboru modelu AI (None – wybór według reguł)
+    warianty_zastepcze: Mapped[list | None] = mapped_column(JSON)
+    pewnosc_ai: Mapped[float | None] = mapped_column(Float)
 
 
 class PolecenieWyjazdu(Base):

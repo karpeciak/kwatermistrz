@@ -24,6 +24,7 @@ from .zmiana_w_podrozy import (
     przekaz_po_terminie,
     przygotuj_rozwiazanie,
     zapisz_odpowiedz,
+    zatwierdz_plan_zastepczy,
     zmiany_po_terminie,
 )
 
@@ -49,6 +50,8 @@ class AgentMonitorujacy(Agent):
             # S22IT1S0P2-34
             Typ.ZMIANA_USLUGI: (przygotuj_rozwiazanie, "Zmiana usługi w trakcie podróży"),
             Typ.DECYZJA_ZMIANY_USLUGI: (zapisz_odpowiedz, "Odpowiedź na rozwiązanie zastępcze"),
+            # S22IT1S0P2-203 (2a)
+            Typ.DECYZJA_PLANU_ZASTEPCZEGO: (zatwierdz_plan_zastepczy, "Zatwierdzenie planu zastępczego"),
         }
 
     def zadania_cykliczne(self):

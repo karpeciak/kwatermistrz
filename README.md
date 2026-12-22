@@ -182,6 +182,11 @@ a przed zapisem logu decyzji. Gotowy wzorzec dla uzasadnienia rekomendacji to `r
 (używają go Agent Transportu i Agent Zakwaterowania): reguły wybierają wariant i liczą koszt, model pisze tylko
 krótkie uzasadnienie, które ekran oznacza jako „AI”.
 
+Gdy model ma **wybrać** wariant (S22IT1S0P2-203, plan zastępczy w podróży), reguły najpierw przygotowują listę
+dopuszczalnych wariantów i przekazują ją jako `decyzja_z_ai(..., dozwolone_warianty=opisy)`. Model może wskazać
+tylko wariant z tej listy – każda inna zmiana wyniku reguł jest odrzucana jak dotąd. Przy pewności poniżej
+`PROG_PEWNOSCI` propozycja trafia najpierw do przełożonego.
+
 - Warstwę włącza `WLACZ_AI=true` (domyślnie wyłączona); stan widać w `/health` (`"ai"`), a przy starcie agentów
   w logu jest wynik sprawdzenia połączenia.
 - Anonimizacja rozpoznaje dane osobowe po nazwach pól oraz wzorce PESEL i numerów dokumentów w tekście.
