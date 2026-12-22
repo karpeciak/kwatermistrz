@@ -4,11 +4,15 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
+from pomoc_ai import KlientTestowy
 from pomoc_sesji import zaloguj_z_csrf
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
+from kwatermistrz import ai
+from kwatermistrz.ai import BladModelu
 from kwatermistrz.api.main import app, get_broker
+from kwatermistrz.config import settings
 from kwatermistrz.db import sesja
 from kwatermistrz.models import Delegacja
 
@@ -166,3 +170,171 @@ def test_potwierdzenie_zlozenia_wniosku(klient):
     r = klient.post("/app/wnioski/nowy", data=WNIOSEK)
     strona = klient.get(r.headers["location"]).text
     assert "Wniosek przyjęty" in strona and "status „złożony”" in strona
+
+
+# ---------------------------------------------------------------- S22IT1S0P2-222: podpowiedzi AI do celu wyjazdu
+
+
+def wlacz_podpowiedzi(monkeypatch, *odpowiedzi):
+    monkeypatch.setattr(settings, "podpowiedzi_ai_wlaczone", True)
+    model = KlientTestowy(*odpowiedzi)
+    ai.ustaw_klienta(model)
+    return model
+
+
+def test_podpowiedzi_sa_domyslnie_wylaczone_i_endpoint_nie_wola_modelu(klient, monkeypatch):
+    monkeypatch.setattr(settings, "podpowiedzi_ai_wlaczone", False)
+    model = KlientTestowy({"podpowiedzi": ["Nie powinna się pojawić"], "pewnosc": 1})
+    ai.ustaw_klienta(model)
+
+    assert "Poproś AI o podpowiedzi" not in klient.get("/app/wnioski/nowy").text
+    odpowiedz = klient.post(
+        "/app/wnioski/nowy/podpowiedzi-celu",
+        data={"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": "szkolenie"},
+    )
+
+    assert odpowiedz.status_code == 404
+    assert model.zapytania == []
+
+
+def test_model_dostaje_tylko_cel_i_kontekst_przedsiewziecia_a_formularz_pokazuje_dwie_podpowiedzi(
+    klient, broker, monkeypatch
+):
+    model = wlacz_podpowiedzi(
+        monkeypatch,
+        {
+            "podpowiedzi": [
+                "Udział w szkoleniu z logistyki wojskowej w celu podniesienia kwalifikacji.",
+                "Realizacja programu szkolenia z logistyki wojskowej w Toruniu.",
+            ],
+            "pewnosc": 0.9,
+        },
+    )
+
+    formularz = klient.get("/app/wnioski/nowy").text
+    assert "Poproś AI o podpowiedzi" in formularz
+    assert "Numery dokumentów, telefony i e-maile ukryjemy, nie wpisuj nazwisk" in formularz
+    assert "zanonimizowany opis celu" not in formularz
+    assert 'hx-target="#podpowiedzi-celu"' in formularz
+    assert 'id="podpowiedzi-celu"' in formularz and 'aria-live="polite"' in formularz
+
+    odpowiedz = klient.post(
+        "/app/wnioski/nowy/podpowiedzi-celu",
+        data={"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": "szkolenie logistyczne"},
+    )
+
+    assert odpowiedz.status_code == 200
+    assert odpowiedz.text.count('class="podpowiedz-celu') == 2
+    assert odpowiedz.text.count('type="button"') == 2
+    assert "Udział w szkoleniu" in odpowiedz.text and "Realizacja programu" in odpowiedz.text
+    assert model.zapytania[0]["dane"] == {
+        "cel_wyjazdu": "szkolenie logistyczne",
+        "przedsiewziecie": {
+            "nazwa": "Szkolenie z logistyki wojskowej",
+            "miejscowosc": "Toruń",
+            "data_rozpoczecia": "2026-12-07",
+            "data_zakonczenia": "2026-12-11",
+        },
+    }
+    assert liczba_delegacji() == 0 and broker.wyslane == []
+
+
+def test_podpowiedzi_anonimizuja_dane_osobowe_z_wolnego_tekstu(klient, monkeypatch):
+    model = wlacz_podpowiedzi(monkeypatch, {"podpowiedzi": [], "pewnosc": 0.8})
+    cel = "Kontakt jan@example.com, tel. +48 500 600 700, PESEL 44051401458, dokument ABC123456."
+
+    klient.post(
+        "/app/wnioski/nowy/podpowiedzi-celu",
+        data={"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": cel},
+    )
+
+    wyslany = model.zapytania[0]["dane"]["cel_wyjazdu"]
+    for wartosc in ("jan@example.com", "500 600 700", "44051401458", "ABC123456"):
+        assert wartosc not in wyslany
+
+
+@pytest.mark.parametrize(
+    "odpowiedz_modelu",
+    [
+        {"podpowiedzi": "to nie jest lista", "pewnosc": 0.8},
+        {"podpowiedzi": ["jeden", "dwa", "trzy"], "pewnosc": 0.8},
+        {"podpowiedzi": ["x" * 501], "pewnosc": 0.8},
+        {"podpowiedzi": ["poprawna", 7], "pewnosc": 0.8},
+    ],
+)
+def test_bledna_odpowiedz_modelu_jest_odrzucana_bez_zmiany_formularza(klient, monkeypatch, odpowiedz_modelu):
+    wlacz_podpowiedzi(monkeypatch, odpowiedz_modelu)
+
+    odpowiedz = klient.post(
+        "/app/wnioski/nowy/podpowiedzi-celu",
+        data={"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": "Mój własny opis celu"},
+    )
+
+    assert odpowiedz.status_code == 200
+    assert "Nie udało się przygotować podpowiedzi" in odpowiedz.text
+    assert 'name="cel_wyjazdu"' not in odpowiedz.text
+
+
+@pytest.mark.parametrize(
+    ("odpowiedz_modelu", "komunikat"),
+    [
+        ({"podpowiedzi": [], "pewnosc": 0.8}, "Model nie znalazł trafnej podpowiedzi"),
+        (BladModelu("APITimeoutError"), "Podpowiedzi są teraz niedostępne"),
+    ],
+)
+def test_brak_podpowiedzi_lub_awaria_nie_blokuje_formularza(klient, monkeypatch, odpowiedz_modelu, komunikat):
+    wlacz_podpowiedzi(monkeypatch, odpowiedz_modelu)
+
+    odpowiedz = klient.post(
+        "/app/wnioski/nowy/podpowiedzi-celu",
+        data={"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": "Mój własny opis celu"},
+    )
+
+    assert odpowiedz.status_code == 200
+    assert komunikat in odpowiedz.text and "Możesz kontynuować z własnym opisem" in odpowiedz.text
+
+
+@pytest.mark.parametrize(
+    "dane",
+    [
+        {"id_przedsiewziecia": "", "cel_wyjazdu": "szkolenie"},
+        {"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": ""},
+        {"id_przedsiewziecia": "NIE-ISTNIEJE", "cel_wyjazdu": "szkolenie"},
+    ],
+)
+def test_brak_wymaganego_kontekstu_nie_wola_modelu(klient, monkeypatch, dane):
+    model = wlacz_podpowiedzi(monkeypatch, {"podpowiedzi": ["tekst"], "pewnosc": 0.8})
+
+    odpowiedz = klient.post("/app/wnioski/nowy/podpowiedzi-celu", data=dane)
+
+    assert odpowiedz.status_code == 422
+    assert "Wybierz przedsięwzięcie i wpisz cel wyjazdu" in odpowiedz.text
+    assert model.zapytania == []
+
+
+def test_podpowiedz_jest_escapowana_i_wybor_nie_wysyla_formularza(klient, monkeypatch):
+    wlacz_podpowiedzi(monkeypatch, {"podpowiedzi": ["<script>alert('x')</script>"], "pewnosc": 0.8})
+
+    odpowiedz = klient.post(
+        "/app/wnioski/nowy/podpowiedzi-celu",
+        data={"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": "szkolenie"},
+    )
+
+    assert "<script>alert" not in odpowiedz.text
+    assert "&lt;script&gt;alert" in odpowiedz.text
+    assert 'type="button"' in odpowiedz.text
+    formularz = klient.get("/app/wnioski/nowy").text
+    assert "cel.value = przycisk.dataset.podpowiedz" in formularz
+
+
+def test_podpowiedzi_wymagaja_logowania_i_poprawnego_csrf(klient, monkeypatch):
+    wlacz_podpowiedzi(monkeypatch, {"podpowiedzi": [], "pewnosc": 0.8})
+    dane = {"id_przedsiewziecia": "PRZ-01", "cel_wyjazdu": "szkolenie"}
+
+    with TestClient(app, follow_redirects=False) as niezalogowany:
+        odpowiedz = niezalogowany.post("/app/wnioski/nowy/podpowiedzi-celu", data=dane)
+    assert odpowiedz.status_code == 303 and odpowiedz.headers["location"] == "/app/logowanie"
+
+    klient.headers["X-CSRF-Token"] = "niepoprawny-token"
+    odpowiedz = klient.post("/app/wnioski/nowy/podpowiedzi-celu", data=dane)
+    assert odpowiedz.status_code == 403

@@ -37,7 +37,7 @@ from ..models import (
     Zakwaterowanie,
     Zolnierz,
 )
-from ..podroze import nazwa_miejscowosci, ocena, przejazdy, przyjazd, termin
+from ..podroze import nazwa_miejscowosci, ocena, polaczenie_jednej_delegacji, przejazdy, przyjazd, termin
 from ..przynaleznosc import jednostka_delegacji
 from .base import BladProcesu, Kontekst
 from .transport import zablokuj_delegacje
@@ -128,7 +128,7 @@ def znajdz_alternatywy(s: Session, d: Delegacja, odwolany: Przejazd) -> list[tup
         p
         for p in s.scalars(select(Polaczenie))
         if p.id_polaczenia != odwolany.id_polaczenia
-        and not p.id_polaczenia.startswith("M-")  # oferty ręczne należą do innych delegacji
+        and not polaczenie_jednej_delegacji(p)  # oferty ręczne i własne dojazdy innych delegacji
         and nazwa_miejscowosci(p.skad) == nazwa_miejscowosci(skad)
         and nazwa_miejscowosci(p.dokad) == nazwa_miejscowosci(dokad)
         and poprawne_polaczenie(p)

@@ -32,7 +32,9 @@ def test_anonimizacja_usuwa_dane_osobowe_takze_z_zagniezdzonych_pol_i_tekstu():
             "pesel": "44051401458",
             "numer_dokumentu": "ABC123456",
         },
-        "cel_wyjazdu": "Omówienie sprawy PESEL 44051401458, dokument ABC123456.",
+        "cel_wyjazdu": (
+            "Omówienie sprawy PESEL 44051401458, dokument ABC123456, e-mail jan@example.com, telefon +48 500 600 700."
+        ),
         "trasa": "Warszawa – Kraków",
     }
 
@@ -42,6 +44,8 @@ def test_anonimizacja_usuwa_dane_osobowe_takze_z_zagniezdzonych_pol_i_tekstu():
     assert "Jan Kowalski" not in tekst
     assert "44051401458" not in tekst
     assert "ABC123456" not in tekst
+    assert "jan@example.com" not in tekst
+    assert "500 600 700" not in tekst
     assert wynik["wnioskodawca"]["imie_nazwisko"].startswith("[OSOBA-")
     assert wynik["wnioskodawca"]["pesel"].startswith("[PESEL-")
     assert wynik["wnioskodawca"]["numer_dokumentu"].startswith("[DOKUMENT-")
