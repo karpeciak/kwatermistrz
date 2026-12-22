@@ -68,6 +68,7 @@ from ..api.zatwierdzenia import (
     wstrzymane_z_powodu_budzetu,
 )
 from ..api.zolnierze import ZolnierzIn, zarejestruj_zolnierza
+from ..audit import PROG_PEWNOSCI
 from ..config import settings
 from ..db import godzina_lokalna, teraz
 from ..kilometrowka import opis_kilometrowki, podroz_pojazdem_prywatnym, propozycja_km
@@ -169,6 +170,7 @@ WYNIK_DOKUMENT_PRZYJETY = "dokument-przyjety"
 
 szablony = Jinja2Templates(directory=KATALOG / "szablony")
 szablony.env.globals["ZNACZNIK_AI"] = ZNACZNIK_AI  # S22IT1S0P2-208: oznaczenie uzasadnienia od modelu AI
+szablony.env.globals["prog_pewnosci"] = PROG_PEWNOSCI  # S22IT1S0P2-203: próg zatwierdzenia przez człowieka
 router = APIRouter(prefix="/app", include_in_schema=False, dependencies=[Depends(chron_formularze)])
 
 
@@ -1292,6 +1294,15 @@ def dane_wniosku(s: Session, id_delegacji: str, uzytkownik: Zolnierz) -> dict:
         oczekiwanie = (
             f"Zmiana w podróży ({zmiana_w_podrozy.rodzaj_zdarzenia}) – oczekiwanie na Twoją odpowiedź na rozwiązanie "
             f"zastępcze do {czas_lokalny(zmiana_w_podrozy.termin_odpowiedzi)}."
+        )
+    elif (
+        d.status == Status.W_TRAKCIE
+        and zmiana_w_podrozy is not None
+        and zmiana_w_podrozy.status == StatusZmianyUslugi.DO_ZATWIERDZENIA
+    ):  # S22IT1S0P2-203 (2a)
+        oczekiwanie = (
+            f"Zmiana w podróży ({zmiana_w_podrozy.rodzaj_zdarzenia}) – plan zastępczy czeka na zatwierdzenie "
+            "przełożonego przed wysłaniem delegowanemu."
         )
     etap = ETAP_STATUSU_BOCZNEGO.get(d.status, d.status)
     przypomnienie = next((o for o in operacje if o.operacja == OPERACJA_PRZYPOMNIENIA), None)

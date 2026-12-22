@@ -131,8 +131,8 @@ def zglos(broker, usluga: str, id_uslugi: int, rodzaj: str = "odwołanie", **dan
     dostarcz(broker, Komunikat(typ=Typ.ZMIANA_USLUGI, id_delegacji=DEL, dane=dane))
 
 
-def odpowiedz(broker, akceptacja: bool = True) -> None:
-    dane = {"id_zmiany": zmiany()[0].id_zmiany, "akceptacja": akceptacja, "id_osoby": DELEGOWANY}
+def odpowiedz(broker, akceptacja: bool = True, **dodatkowe) -> None:
+    dane = {"id_zmiany": zmiany()[0].id_zmiany, "akceptacja": akceptacja, "id_osoby": DELEGOWANY, **dodatkowe}
     dostarcz(broker, Komunikat(typ=Typ.DECYZJA_ZMIANY_USLUGI, id_delegacji=DEL, dane=dane))
 
 
@@ -405,7 +405,8 @@ def test_opoznienie_po_odrzuceniu_zamiennika_zostawia_pierwotny_przejazd(broker)
     ids = utworz()
     zglos(broker, "transport", ids["powrot"], rodzaj="opóźnienie", opoznienie_min=20)
 
-    odpowiedz(broker, akceptacja=False)
+    odpowiedz(broker, akceptacja=False)  # S22IT1S0P2-203 (4a–5a): najpierw pozostałe warianty do wyboru
+    odpowiedz(broker, akceptacja=False, odrzuc_wszystkie=True)
 
     assert zmiany()[0].status == StatusZmianyUslugi.U_DYZURNEGO
     assert przejazd(ids["powrot"]).status == StatusRezerwacji.WYBRANA  # pociąg nadal jedzie
@@ -428,7 +429,8 @@ def test_odrzucenie_przekazuje_sprawe_osobie_dyzurnej(broker):
     ids = utworz()
     zglos(broker, "transport", ids["powrot"])
 
-    odpowiedz(broker, akceptacja=False)
+    odpowiedz(broker, akceptacja=False)  # S22IT1S0P2-203 (4a–5a): najpierw pozostałe warianty do wyboru
+    odpowiedz(broker, akceptacja=False, odrzuc_wszystkie=True)
 
     assert zmiany()[0].status == StatusZmianyUslugi.U_DYZURNEGO
     assert przejazd(ids["powrot"]).status == StatusRezerwacji.ZAKLOCONA
@@ -455,6 +457,7 @@ def test_ekran_po_przekazaniu_nie_pozwala_odpowiedziec(klient, broker):
     ids = utworz()
     zglos(broker, "transport", ids["powrot"])
     odpowiedz(broker, akceptacja=False)
+    odpowiedz(broker, akceptacja=False, odrzuc_wszystkie=True)  # S22IT1S0P2-203: także pozostałe warianty
     zaloguj_z_csrf(klient, DELEGOWANY)
 
     strona = klient.get(f"/app/wnioski/{DEL}/zmiana-w-podrozy").text

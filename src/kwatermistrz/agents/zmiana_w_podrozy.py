@@ -20,16 +20,33 @@ Obsługę wywołuje Agent Monitorujący (AG-08):
    - odrzucenie: sprawa u osoby dyżurnej.
 3. Brak odpowiedzi w terminie (3a–4a, podzadanie 151): cykl Agenta Monitorującego (`zmiany_po_terminie`)
    → `przekaz_po_terminie` – sprawa u osoby dyżurnej jednostki, informacja dla delegowanego.
+
+S22IT1S0P2-203 – plan zastępczy z użyciem AI (podzadania 204–207):
+- reguły przygotowują listę wariantów zastępczych w limicie i budżecie (do `MAKS_WARIANTOW`, status `ZASTEPCZA`,
+  `ZmianaUslugi.warianty_zastepcze`); propozycją jest najpierw najlepszy wariant według reguł,
+- po zatwierdzeniu transakcji model wybiera najlepszy wariant z tej listy i uzasadnia go prostym językiem
+  (`rekomendacje_ai.INSTRUKCJA_PLANU_ZASTEPCZEGO`, `ai.decyzja_z_ai` z `dozwolone_warianty`) – wariant spoza listy
+  albo zła odpowiedź oznacza wybór według reguł; decyzja w logu z uzasadnieniem i pewnością,
+- dopiero wtedy delegowany dostaje powiadomienie z propozycją i powodem wyboru,
+- 2a: pewność poniżej `audit.PROG_PEWNOSCI` – propozycja czeka na przełożonego (`DO_ZATWIERDZENIA`,
+  `zatwierdz_plan_zastepczy`) do `CZAS_NA_ZATWIERDZENIE`; delegowany od razu wie, że propozycja jest sprawdzana,
+  dostaje ją po zgodzie, a bez decyzji w terminie sprawę przejmuje osoba dyżurna,
+- 4a–5a: odrzucenie propozycji (`id_odrzucanego`) pokazuje pozostałe warianty do wyboru (`id_wariantu`
+  w odpowiedzi); odrzucenie wszystkich (`odrzuc_wszystkie`) – sprawa u osoby dyżurnej. Odrzucenie, które nie pasuje
+  do bieżącego stanu (np. ponowione kliknięcie), jest pomijane.
 """
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..audit import Decyzja
-from ..db import godzina_lokalna, teraz, teraz_lokalnie
+from ..ai import RODZAJ_MODELU, decyzja_z_ai
+from ..audit import PROG_PEWNOSCI, Decyzja
+from ..db import godzina_lokalna, sesja, teraz, teraz_lokalnie
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -47,6 +64,7 @@ from ..models import (
 )
 from ..podroze import nazwa_miejscowosci, ocena, polaczenie_jednej_delegacji, przyjazd, termin
 from ..przynaleznosc import jednostka_delegacji
+from ..rekomendacje_ai import INSTRUKCJA_PLANU_ZASTEPCZEGO, ZNACZNIK_AI, uzasadnienie_z_odpowiedzi
 from ..stawki import LIMIT_NOCLEGOWY
 from .base import BladProcesu, Kontekst, pobierz_delegacje
 from .zakwaterowanie import kolejnosc, maks_czas_dojazdu, terminowy_dojazd
@@ -55,10 +73,15 @@ from .zmiana_przejazdu import dostepny_budzet, poprawne_polaczenie, trasa_przeja
 USLUGI = ("transport", "zakwaterowanie")
 RODZAJE_ZDARZEN = ("odwołanie", "opóźnienie", "zmiana terminu", "brak dostępności")
 CZAS_NA_ODPOWIEDZ = timedelta(hours=2)  # termin odpowiedzi delegowanego na rozwiązanie zastępcze
+# S22IT1S0P2-203 (2a): termin przełożonego na zatwierdzenie planu – po nim sprawa trafia do osoby dyżurnej
+CZAS_NA_ZATWIERDZENIE = timedelta(hours=1)
+CZEKA_PO_TERMINIE = (StatusZmianyUslugi.OCZEKUJE, StatusZmianyUslugi.DO_ZATWIERDZENIA)
 ZAPAS_NA_DOJSCIE = timedelta(minutes=30)  # przejazd zastępczy musi odjeżdżać najwcześniej za tyle
 KONTROLA_ODPOWIEDZI = "kontrola.odpowiedz_na_zmiane"  # wewnętrzny typ zadania cyklicznego
 TYP_ROZWIAZANIA = "Rozwiązanie zastępcze w podróży"
 TYP_ODPOWIEDZI = "Odpowiedź delegowanego na zmianę w podróży"
+TYP_ZATWIERDZENIA = "Zatwierdzenie planu zastępczego przez przełożonego"  # S22IT1S0P2-203 (2a)
+MAKS_WARIANTOW = 5  # tyle wariantów zastępczych reguły przekazują modelowi i delegowanemu
 
 
 # ---------------------------------------------------------------- zapytania wspólne dla agenta, API i ekranu
@@ -77,6 +100,52 @@ def zmiany_uslug(s: Session, d: Delegacja) -> list[ZmianaUslugi]:
 
 def oczekujaca_zmiana(s: Session, d: Delegacja) -> ZmianaUslugi | None:
     return next((z for z in zmiany_uslug(s, d) if z.status == StatusZmianyUslugi.OCZEKUJE), None)
+
+
+def _klasa(z: ZmianaUslugi):
+    return Przejazd if z.usluga == "transport" else Zakwaterowanie
+
+
+def _id(r: Przejazd | Zakwaterowanie) -> int:
+    return r.id_przejazdu if isinstance(r, Przejazd) else r.id_zakwaterowania
+
+
+def propozycja(s: Session, z: ZmianaUslugi) -> Przejazd | Zakwaterowanie | None:
+    """Wariant zastępczy aktualnie proponowany delegowanemu (None – wybór z pozostałych po odrzuceniu)."""
+    if z.usluga == "transport":
+        return s.get(Przejazd, z.id_przejazdu_zastepczego) if z.id_przejazdu_zastepczego else None
+    return s.get(Zakwaterowanie, z.id_zakwaterowania_zastepczego) if z.id_zakwaterowania_zastepczego else None
+
+
+def warianty_zastepcze(s: Session, z: ZmianaUslugi, tylko_dostepne: bool = False) -> list[Przejazd | Zakwaterowanie]:
+    """S22IT1S0P2-203: warianty przygotowane przez reguły w kolejności reguł (zmiany sprzed 203 – sama propozycja)."""
+    ids = z.warianty_zastepcze or ([_id(p)] if (p := propozycja(s, z)) is not None else [])
+    wynik = [r for r in (s.get(_klasa(z), i) for i in ids) if r is not None]
+    return [r for r in wynik if r.status == StatusRezerwacji.ZASTEPCZA] if tylko_dostepne else wynik
+
+
+def _ustaw_propozycje(s: Session, z: ZmianaUslugi, r: Przejazd | Zakwaterowanie | None) -> None:
+    """Propozycja dla delegowanego: wskaźnik, koszt i zgodność z limitem (z reguł) oraz oznaczenie wariantu."""
+    for w in warianty_zastepcze(s, z):
+        w.rekomendowany = w is r
+    if isinstance(r, Przejazd):
+        z.id_przejazdu_zastepczego, z.koszt_zastepczy, z.zgodny_z_limitem = r.id_przejazdu, r.koszt, True
+    elif isinstance(r, Zakwaterowanie):
+        z.id_zakwaterowania_zastepczego, z.koszt_zastepczy = r.id_zakwaterowania, r.koszt_calkowity
+        z.zgodny_z_limitem = r.cena_za_dobe <= LIMIT_NOCLEGOWY
+    else:
+        z.id_przejazdu_zastepczego = z.id_zakwaterowania_zastepczego = None
+        z.koszt_zastepczy = z.zgodny_z_limitem = None
+
+
+def opis_zdarzenia(s: Session, z: ZmianaUslugi) -> str:
+    return f"{z.rodzaj_zdarzenia} – {opis_uslugi(s, z)}" + (f" ({z.opis})" if z.opis else "")
+
+
+def powod_wyboru(r: Przejazd | Zakwaterowanie | None) -> str | None:
+    """Uzasadnienie wariantu dla delegowanego – bez technicznego znacznika tekstu od modelu."""
+    tekst = (r.uzasadnienie or "") if r is not None else ""
+    return (tekst[len(ZNACZNIK_AI) :] if tekst.startswith(ZNACZNIK_AI) else tekst).strip() or None
 
 
 def osoba_dyzurna(s: Session, d: Delegacja) -> str | None:
@@ -161,7 +230,15 @@ def opis_uslugi(s: Session, z: ZmianaUslugi, zastepcza: bool = False) -> str:
 def zastepczy_przejazd(
     s: Session, d: Delegacja, r: Przejazd, opoznienie_min: int | None = None
 ) -> tuple[Polaczenie, Decimal] | None:
-    """Najlepszy przejazd na tej samej trasie i w tym samym dniu, osiągalny teraz i mieszczący się w budżecie.
+    """Najlepszy przejazd na tej samej trasie i w tym samym dniu, osiągalny teraz i mieszczący się w budżecie."""
+    oferty = zastepcze_przejazdy(s, d, r, opoznienie_min)
+    return oferty[0] if oferty else None
+
+
+def zastepcze_przejazdy(
+    s: Session, d: Delegacja, r: Przejazd, opoznienie_min: int | None = None
+) -> list[tuple[Polaczenie, Decimal]]:
+    """Przejazdy na tej samej trasie i w tym samym dniu, osiągalne teraz i mieszczące się w budżecie – od najlepszego.
 
     Przy opóźnieniu zamiennik musi dojechać wcześniej niż opóźniony kurs – inaczej zmiana nic nie daje.
     """
@@ -192,15 +269,23 @@ def zastepczy_przejazd(
             continue
         oferty.append((p, zmiana))
     oferty.sort(key=lambda o: ocena(o[0], r.data_przejazdu, deadline))
-    return oferty[0] if oferty else None
+    return oferty
 
 
 def zastepczy_nocleg(
     s: Session, d: Delegacja, z: Zakwaterowanie, od: date
 ) -> tuple[ObiektZakwaterowania, Decimal, Decimal] | None:
-    """Obiekt w miejscowości zadania z wolnym miejscem, dojazdem na czas i ceną w limicie – wojskowe pierwsze.
+    """Najlepszy obiekt zastępczy według reguł (pierwszy z `zastepcze_noclegi`)."""
+    oferty = zastepcze_noclegi(s, d, z, od)
+    return oferty[0] if oferty else None
 
-    Zwraca obiekt, koszt pobytu od `od` do końca rezerwacji i zmianę kosztu względem dotychczasowego obiektu.
+
+def zastepcze_noclegi(
+    s: Session, d: Delegacja, z: Zakwaterowanie, od: date
+) -> list[tuple[ObiektZakwaterowania, Decimal, Decimal]]:
+    """Obiekty w miejscowości zadania z wolnym miejscem, dojazdem na czas i ceną w limicie – wojskowe pierwsze.
+
+    Dla każdego: obiekt, koszt pobytu od `od` do końca rezerwacji i zmiana kosztu względem dotychczasowego obiektu.
     """
     p = s.get(Przedsiewziecie, d.id_przedsiewziecia) if d.id_przedsiewziecia else None
     stary = s.get(ObiektZakwaterowania, z.id_obiektu)
@@ -216,6 +301,7 @@ def zastepczy_nocleg(
             ObiektZakwaterowania.cena_za_dobe <= LIMIT_NOCLEGOWY,
         )
     ).all()
+    wynik = []
     for o in sorted(obiekty, key=kolejnosc):
         if not terminowy_dojazd(o, maks_min):
             continue
@@ -223,22 +309,15 @@ def zastepczy_nocleg(
         zmiana = koszt - z.cena_za_dobe * noce
         if budzet is not None and zmiana > budzet:
             continue
-        return o, koszt, zmiana
-    return None
+        wynik.append((o, koszt, zmiana))
+    return wynik
 
 
 def _przekaz_dyzurnemu(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst, powod: str) -> None:
     """4a: sprawę przejmuje osoba dyżurna jednostki, delegowany dostaje informację."""
     z.status = StatusZmianyUslugi.U_DYZURNEGO
     z.id_dyzurnego = osoba_dyzurna(s, d)
-    zastepcza = (
-        s.get(Przejazd, z.id_przejazdu_zastepczego)
-        if z.id_przejazdu_zastepczego
-        else s.get(Zakwaterowanie, z.id_zakwaterowania_zastepczego)
-        if z.id_zakwaterowania_zastepczego
-        else None
-    )
-    if zastepcza is not None and zastepcza.status == StatusRezerwacji.ZASTEPCZA:
+    for zastepcza in warianty_zastepcze(s, z, tylko_dostepne=True):  # S22IT1S0P2-203: wszystkie warianty z listy
         zastepcza.status = StatusRezerwacji.ANULOWANA
     if z.rodzaj_zdarzenia == "opóźnienie":
         # Opóźniona usługa nadal jest realizowana – bez akceptacji zamiennika zostaje w planie delegacji
@@ -313,12 +392,11 @@ def przygotuj_rozwiazanie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
     )
     s.add(zmiana)
     s.flush()
-    zdarzenie = f"{rodzaj} – {opis_uslugi(s, zmiana)}" + (f" ({zmiana.opis})" if zmiana.opis else "")
+    zdarzenie = opis_zdarzenia(s, zmiana)
+    oferty_przejazdu = zastepcze_przejazdy(s, d, rezerwacja, opoznienie) if usluga == "transport" else []
 
     # Przy opóźnieniu usługa nadal działa – zamiennik tylko, gdy realnie poprawia sytuację
-    if rodzaj == "opóźnienie" and (
-        usluga == "zakwaterowanie" or zastepczy_przejazd(s, d, rezerwacja, opoznienie) is None
-    ):
+    if rodzaj == "opóźnienie" and (usluga == "zakwaterowanie" or not oferty_przejazdu):
         zmiana.status = StatusZmianyUslugi.BEZ_ZMIAN
         ktx.opis = f"Zgłoszono {zdarzenie}; brak korzystniejszego rozwiązania – plan bez zmian"
         ktx.decyzja(Decyzja(typ=TYP_ROZWIAZANIA, wybrany_wariant="Bez zmian", uzasadnienie=zdarzenie))
@@ -332,55 +410,47 @@ def przygotuj_rozwiazanie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         return
 
     rezerwacja.status = StatusRezerwacji.ZAKLOCONA
+    warianty: list[Przejazd | Zakwaterowanie] = []
     if usluga == "transport":
-        wynik = zastepczy_przejazd(s, d, rezerwacja, opoznienie)
-        if wynik is not None:
-            p, roznica = wynik
-            zastepcza = Przejazd(
-                id_delegacji=d.id_delegacji,
-                kierunek=rezerwacja.kierunek,
-                srodek_transportu=p.srodek_transportu,
-                data_przejazdu=rezerwacja.data_przejazdu,
-                id_polaczenia=p.id_polaczenia,
-                koszt=p.koszt,
-                koszt_indywidualny=p.koszt,
-                status=StatusRezerwacji.ZASTEPCZA,
-                rekomendowany=True,
-                uzasadnienie=f"Rozwiązanie zastępcze: przyjazd {przyjazd(p, rezerwacja.data_przejazdu):%H:%M}, "
-                f"zmiana kosztu {roznica:+.2f} zł",
-                powod_zmiany=f"Zamiennik przejazdu #{rezerwacja.id_przejazdu} ({rodzaj})",
+        for p, roznica in oferty_przejazdu[:MAKS_WARIANTOW]:
+            warianty.append(
+                Przejazd(
+                    id_delegacji=d.id_delegacji,
+                    kierunek=rezerwacja.kierunek,
+                    srodek_transportu=p.srodek_transportu,
+                    data_przejazdu=rezerwacja.data_przejazdu,
+                    id_polaczenia=p.id_polaczenia,
+                    koszt=p.koszt,
+                    koszt_indywidualny=p.koszt,
+                    status=StatusRezerwacji.ZASTEPCZA,
+                    rekomendowany=False,
+                    uzasadnienie=f"Rozwiązanie zastępcze: przyjazd {przyjazd(p, rezerwacja.data_przejazdu):%H:%M}, "
+                    f"zmiana kosztu {roznica:+.2f} zł",
+                    powod_zmiany=f"Zamiennik przejazdu #{rezerwacja.id_przejazdu} ({rodzaj})",
+                )
             )
-            s.add(zastepcza)
-            s.flush()
-            zmiana.id_przejazdu_zastepczego = zastepcza.id_przejazdu
-            zmiana.koszt_zastepczy = p.koszt
-            zmiana.zgodny_z_limitem = True  # koszt zmiany mieści się w budżecie jednostki
     else:
         od = max(data_zdarzenia, rezerwacja.data_od)
-        wynik = zastepczy_nocleg(s, d, rezerwacja, od) if od < rezerwacja.data_do else None
-        if wynik is not None:
-            obiekt, koszt, roznica = wynik
-            zastepcza = Zakwaterowanie(
-                id_delegacji=d.id_delegacji,
-                id_obiektu=obiekt.id_obiektu,
-                data_od=od,
-                data_do=rezerwacja.data_do,
-                cena_za_dobe=obiekt.cena_za_dobe,
-                koszt_calkowity=koszt,
-                czas_dojazdu_min=obiekt.czas_dojazdu_min,
-                wymaga_odstepstwa=False,
-                status=StatusRezerwacji.ZASTEPCZA,
-                uzasadnienie=f"Rozwiązanie zastępcze za {opis_uslugi(s, zmiana)}: {obiekt.rodzaj.lower()}, "
-                f"{_kwota(obiekt.cena_za_dobe)} za dobę w limicie {_kwota(LIMIT_NOCLEGOWY)}, "
-                f"zmiana kosztu {roznica:+.2f} zł",
+        oferty_noclegu = zastepcze_noclegi(s, d, rezerwacja, od) if od < rezerwacja.data_do else []
+        for obiekt, koszt, roznica in oferty_noclegu[:MAKS_WARIANTOW]:
+            warianty.append(
+                Zakwaterowanie(
+                    id_delegacji=d.id_delegacji,
+                    id_obiektu=obiekt.id_obiektu,
+                    data_od=od,
+                    data_do=rezerwacja.data_do,
+                    cena_za_dobe=obiekt.cena_za_dobe,
+                    koszt_calkowity=koszt,
+                    czas_dojazdu_min=obiekt.czas_dojazdu_min,
+                    wymaga_odstepstwa=False,
+                    status=StatusRezerwacji.ZASTEPCZA,
+                    uzasadnienie=f"Rozwiązanie zastępcze za {opis_uslugi(s, zmiana)}: {obiekt.rodzaj.lower()}, "
+                    f"{_kwota(obiekt.cena_za_dobe)} za dobę w limicie {_kwota(LIMIT_NOCLEGOWY)}, "
+                    f"zmiana kosztu {roznica:+.2f} zł",
+                )
             )
-            s.add(zastepcza)
-            s.flush()
-            zmiana.id_zakwaterowania_zastepczego = zastepcza.id_zakwaterowania
-            zmiana.koszt_zastepczy = koszt
-            zmiana.zgodny_z_limitem = obiekt.cena_za_dobe <= LIMIT_NOCLEGOWY
 
-    if wynik is None:
+    if not warianty:
         ktx.decyzja(
             Decyzja(
                 typ=TYP_ROZWIAZANIA, wybrany_wariant="Brak rozwiązania", uzasadnienie=zdarzenie, decyzja_finansowa=True
@@ -389,29 +459,202 @@ def przygotuj_rozwiazanie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         _przekaz_dyzurnemu(s, d, zmiana, ktx, f"{zdarzenie}; brak rozwiązania zastępczego w limicie i budżecie")
         return
 
+    s.add_all(warianty)
+    s.flush()
+    zmiana.warianty_zastepcze = [_id(w) for w in warianty]
+    _ustaw_propozycje(s, zmiana, warianty[0])  # najpierw najlepszy według reguł
     zmiana.termin_odpowiedzi = chwila + CZAS_NA_ODPOWIEDZ
     rozwiazanie = opis_uslugi(s, zmiana, zastepcza=True)
     limit = "tak" if zmiana.zgodny_z_limitem else "nie"
-    ktx.opis = f"Zgłoszono {zdarzenie}; rozwiązanie zastępcze: {rozwiazanie}"
-    ktx.decyzja(
-        Decyzja(
-            typ=TYP_ROZWIAZANIA,
-            wybrany_wariant=rozwiazanie,
-            liczba_wariantow=1,
-            uzasadnienie=f"{zdarzenie}; koszt {_kwota(zmiana.koszt_zastepczy)}, zgodność z limitem: {limit}",
-            decyzja_finansowa=True,
-        )
+    ktx.opis = f"Zgłoszono {zdarzenie}; rozwiązanie zastępcze: {rozwiazanie}" + (
+        f" (wariantów: {len(warianty)})" if len(warianty) > 1 else ""
     )
-    # Podzadanie 149: <numer delegacji> <zdarzenie> <rozwiązanie zastępcze> <termin odpowiedzi>
+    regulowa = Decyzja(
+        typ=TYP_ROZWIAZANIA,
+        wybrany_wariant=rozwiazanie,
+        liczba_wariantow=len(warianty),
+        uzasadnienie=f"{zdarzenie}; koszt {_kwota(zmiana.koszt_zastepczy)}, zgodność z limitem: {limit}",
+        decyzja_finansowa=True,
+    )
+    ktx.decyzja(regulowa)
+    _wybierz_z_ai(s, ktx, d, zmiana, warianty, regulowa)
+
+
+# ---------------------------------------------------------------- wybór wariantu z pomocą modelu (203: 204–205)
+
+
+def _opis_wariantu(s: Session, w: Przejazd | Zakwaterowanie) -> str:
+    if isinstance(w, Przejazd):
+        return _opis_przejazdu(w, s.get(Polaczenie, w.id_polaczenia) if w.id_polaczenia else None)
+    return _opis_noclegu(w, s.get(ObiektZakwaterowania, w.id_obiektu))
+
+
+def _wariant_dla_ai(s: Session, numer: int, w: Przejazd | Zakwaterowanie, stary_koszt: Decimal) -> dict[str, Any]:
+    """Dane wariantu dla modelu – wyłącznie z rozkładu, ewidencji obiektów i wyliczeń reguł, bez danych osobowych."""
+    if isinstance(w, Przejazd):
+        p = s.get(Polaczenie, w.id_polaczenia)
+        return {
+            "numer": numer,
+            "przewoznik": p.przewoznik,
+            "srodek_transportu": p.srodek_transportu,
+            "odjazd": f"{p.godzina_odjazdu:%H:%M}",
+            "przyjazd": f"{przyjazd(p, w.data_przejazdu):%H:%M}",
+            "czas_min": p.czas_min,
+            "liczba_przesiadek": p.liczba_przesiadek,
+            "punktualnosc_proc": round(p.punktualnosc * 100),
+            "bezpieczenstwo_1_5": p.ocena_bezpieczenstwa,
+            "koszt_zl": f"{w.koszt:.2f}",
+            "zmiana_kosztu_zl": f"{w.koszt - stary_koszt:+.2f}",
+        }
+    o = s.get(ObiektZakwaterowania, w.id_obiektu)
+    return {
+        "numer": numer,
+        "obiekt": o.nazwa if o else w.id_obiektu,
+        "rodzaj": o.rodzaj if o else None,
+        "cena_za_dobe_zl": f"{w.cena_za_dobe:.2f}",
+        "koszt_pobytu_zl": f"{w.koszt_calkowity:.2f}",
+        "zmiana_kosztu_zl": f"{w.koszt_calkowity - stary_koszt:+.2f}",
+        "czas_dojazdu_min": w.czas_dojazdu_min,
+    }
+
+
+def _wybierz_z_ai(
+    s: Session,
+    ktx: Kontekst,
+    d: Delegacja,
+    zmiana: ZmianaUslugi,
+    warianty: list[Przejazd | Zakwaterowanie],
+    regulowa: Decyzja,
+) -> None:
+    """Przygotowuje dane i rejestruje krok po zatwierdzeniu transakcji: wybór modelu, potem powiadomienie (203)."""
+    pierwotna = s.get(_klasa(zmiana), zmiana.id_przejazdu or zmiana.id_zakwaterowania)
+    if isinstance(pierwotna, Przejazd):
+        stary_koszt = pierwotna.koszt or Decimal("0")
+    else:
+        stary_koszt = pierwotna.cena_za_dobe * max(1, (warianty[0].data_do - warianty[0].data_od).days)
+    deadline = termin(s, d) if isinstance(pierwotna, Przejazd) and pierwotna.kierunek == "Tam" else None
+    dane = {
+        "zdarzenie": {"rodzaj": zmiana.rodzaj_zdarzenia, "usluga": zmiana.usluga, "opis": zmiana.opis},
+        "usluga_objeta_zmiana": _wariant_dla_ai(s, 0, pierwotna, stary_koszt)
+        if isinstance(pierwotna, Przejazd)
+        else None,
+        "rozpoczecie_zajec": f"{deadline:%d.%m %H:%M}" if deadline else None,
+        "warianty": [_wariant_dla_ai(s, i, w, stary_koszt) for i, w in enumerate(warianty, start=1)],
+    }
+    opisy = [_opis_wariantu(s, w) for w in warianty]
+    ids = [_id(w) for w in warianty]
+    id_zmiany, id_delegacji = zmiana.id_zmiany, d.id_delegacji
+
+    def krok() -> None:
+        wybor: dict[str, Any] = {}
+
+        def zastosuj(odpowiedz: dict[str, Any], reg: Decyzja) -> Decyzja:
+            numer = odpowiedz.get("wariant")
+            if isinstance(numer, bool) or not isinstance(numer, int) or not 1 <= numer <= len(ids):
+                raise ValueError("wariant spoza listy przygotowanej przez reguły")
+            wybor["numer"], wybor["tekst"] = numer, uzasadnienie_z_odpowiedzi(odpowiedz)
+            return replace(
+                reg, wybrany_wariant=opisy[numer - 1], uzasadnienie=f"{wybor['tekst']} [Reguły: {reg.uzasadnienie}]"
+            )
+
+        wynik = decyzja_z_ai(regulowa, INSTRUKCJA_PLANU_ZASTEPCZEGO, dane, zastosuj, dozwolone_warianty=opisy)
+        ktx.decyzje[:] = [wynik if x is regulowa else x for x in ktx.decyzje]
+        with sesja() as s2:
+            z = s2.get(ZmianaUslugi, id_zmiany, with_for_update=True)
+            dd = s2.get(Delegacja, id_delegacji)
+            if z is None or z.status != StatusZmianyUslugi.OCZEKUJE or z.data_odpowiedzi is not None:
+                return  # sprawa obsłużona w międzyczasie – nie wysyłamy nieaktualnej propozycji
+            if wynik.rodzaj == RODZAJ_MODELU and "numer" in wybor:
+                wybrany = s2.get(_klasa(z), ids[wybor["numer"] - 1])
+                if wybrany is not None and wybrany.status == StatusRezerwacji.ZASTEPCZA:
+                    _ustaw_propozycje(s2, z, wybrany)
+                    wybrany.uzasadnienie = ZNACZNIK_AI + wybor["tekst"]
+                    z.pewnosc_ai = wynik.pewnosc
+                    if wynik.pewnosc is not None and wynik.pewnosc < PROG_PEWNOSCI:
+                        _do_zatwierdzenia(s2, dd, z, ktx)
+                        return
+            _powiadom_o_propozycji(s2, dd, z, ktx)
+
+    ktx.po_zatwierdzeniu(krok)
+
+
+def _powiadom_o_propozycji(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst, przedrostek: str = "") -> None:
+    """Podzadanie 149 + 203: <delegacja> <zdarzenie> <propozycja> <powód wyboru> <termin odpowiedzi>."""
+    powod = powod_wyboru(propozycja(s, z))
+    limit = "tak" if z.zgodny_z_limitem else "nie"
     ktx.wyslij(
         Typ.POWIADOMIENIE,
         {
             "do": d.id_zolnierza,
-            "tresc": f"Delegacja {d.id_delegacji}: {zdarzenie}. Rozwiązanie zastępcze: {rozwiazanie}, koszt "
-            f"{_kwota(zmiana.koszt_zastepczy)}, zgodność z limitem: {limit}. Odpowiedz do "
-            f"{godzina_lokalna(zmiana.termin_odpowiedzi)} – po tym czasie sprawę przejmie osoba dyżurna jednostki.",
+            "tresc": f"{przedrostek}Delegacja {d.id_delegacji}: {opis_zdarzenia(s, z)}. Rozwiązanie zastępcze: "
+            f"{opis_uslugi(s, z, zastepcza=True)}, koszt {_kwota(z.koszt_zastepczy)}, zgodność z limitem: {limit}."
+            + (f" Dlaczego ten wariant: {powod}" if powod else "")
+            + f" Odpowiedz do {godzina_lokalna(z.termin_odpowiedzi)} – po tym czasie sprawę przejmie osoba dyżurna "
+            "jednostki.",
         },
     )
+
+
+def _do_zatwierdzenia(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst) -> None:
+    """2a: niska pewność wyboru modelu – propozycja trafia do przełożonego przed wysłaniem delegowanemu."""
+    przelozony = przelozony_delegowanego(s, d)
+    if przelozony is None:
+        _przekaz_dyzurnemu(s, d, z, ktx, "Niska pewność wyboru wariantu zastępczego, brak przełożonego w ewidencji")
+        return
+    z.status = StatusZmianyUslugi.DO_ZATWIERDZENIA
+    z.termin_odpowiedzi = teraz() + CZAS_NA_ZATWIERDZENIE  # termin przełożonego; delegowany dostaje nowy po zgodzie
+    ktx.ostrzezenie(f"Pewność wyboru {z.pewnosc_ai:.2f} poniżej {PROG_PEWNOSCI} – propozycja u przełożonego")
+    ktx.wyslij(
+        Typ.POWIADOMIENIE,
+        {
+            "do": przelozony,
+            "tresc": f"Delegacja {d.id_delegacji} (w trakcie): {opis_zdarzenia(s, z)}. System proponuje "
+            f"{opis_uslugi(s, z, zastepcza=True)}, ale pewność wyboru ({z.pewnosc_ai:.0%}) jest poniżej progu "
+            f"{PROG_PEWNOSCI:.0%}. Zatwierdź propozycję do {godzina_lokalna(z.termin_odpowiedzi)} – po tym czasie "
+            f"sprawę przejmie osoba dyżurna: /app/wnioski/{d.id_delegacji}/zmiana-w-podrozy",
+        },
+    )
+    ktx.wyslij(
+        Typ.POWIADOMIENIE,
+        {
+            "do": d.id_zolnierza,
+            "tresc": f"Delegacja {d.id_delegacji}: {opis_zdarzenia(s, z)}. System przygotował rozwiązanie zastępcze, "
+            "które sprawdza teraz przełożony – dostaniesz je po zatwierdzeniu. Jeśli przełożony nie zdecyduje do "
+            f"{godzina_lokalna(z.termin_odpowiedzi)}, sprawę przejmie osoba dyżurna jednostki.",
+        },
+    )
+
+
+def zatwierdz_plan_zastepczy(s: Session, k: Komunikat, ktx: Kontekst) -> None:
+    """2a: przełożony zatwierdza propozycję (wysłanie delegowanemu) albo jej odmawia (sprawa u osoby dyżurnej)."""
+    d = pobierz_delegacje(s, k.id_delegacji)
+    if k.dane.get("id_osoby") not in {przelozony_delegowanego(s, d), d.id_zatwierdzajacego} - {None}:
+        raise BladProcesu("Plan zastępczy zatwierdza przełożony delegowanego")
+    z = s.get(ZmianaUslugi, k.dane.get("id_zmiany"))
+    if z is None or z.id_delegacji != d.id_delegacji:
+        raise BladProcesu("Nie znaleziono zmiany w podróży tej delegacji")
+    if z.status != StatusZmianyUslugi.DO_ZATWIERDZENIA:
+        ktx.opis = f"Zmiana ma status „{z.status}” – zatwierdzenie nie jest już potrzebne"
+        return
+    uwagi = str(k.dane.get("uzasadnienie") or "").strip()
+    if not k.dane.get("zgoda"):
+        ktx.decyzja(Decyzja(typ=TYP_ZATWIERDZENIA, wybrany_wariant="Odmowa", uzasadnienie=uwagi or "bez uzasadnienia"))
+        _przekaz_dyzurnemu(
+            s, d, z, ktx, "Przełożony nie zatwierdził planu zastępczego" + (f" ({uwagi})" if uwagi else "")
+        )
+        return
+    z.status = StatusZmianyUslugi.OCZEKUJE
+    z.termin_odpowiedzi = teraz() + CZAS_NA_ODPOWIEDZ
+    ktx.opis = f"Przełożony zatwierdził plan zastępczy: {opis_uslugi(s, z, zastepcza=True)}"
+    ktx.decyzja(
+        Decyzja(
+            typ=TYP_ZATWIERDZENIA,
+            wybrany_wariant="Zgoda",
+            uzasadnienie=f"Osoba: {k.dane['id_osoby']}; {opis_uslugi(s, z, zastepcza=True)}"
+            + (f"; {uwagi}" if uwagi else ""),
+        )
+    )
+    _powiadom_o_propozycji(s, d, z, ktx, przedrostek="Propozycja zatwierdzona przez przełożonego. ")
 
 
 # ---------------------------------------------------------------- 2. odpowiedź delegowanego (150)
@@ -438,12 +681,54 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         ktx.opis = f"Zmiana ma status „{z.status}” – odpowiedź nie jest już potrzebna"
         return
     chwila = teraz()
+    obecna = propozycja(s, z)
+    odrzuc_wszystkie = bool(k.dane.get("odrzuc_wszystkie"))
+    if (
+        not k.dane.get("akceptacja")
+        and not odrzuc_wszystkie
+        and (obecna is None or k.dane.get("id_odrzucanego") not in (None, _id(obecna)))
+    ):  # S22IT1S0P2-203: odrzucenie innej propozycji niż bieżąca (np. ponowione kliknięcie) – bez zmian
+        ktx.opis = "Odrzucenie dotyczy nieaktualnej propozycji – stan sprawy bez zmian"
+        return
     z.data_odpowiedzi = chwila
     if not k.dane.get("akceptacja"):
         powod = str(k.dane.get("uzasadnienie") or "").strip()
+        pozostale = [w for w in warianty_zastepcze(s, z, tylko_dostepne=True) if w is not obecna]
+        if not odrzuc_wszystkie and pozostale:  # 4a–5a: pozostałe warianty zastępcze do wyboru
+            z.data_odpowiedzi = None  # sprawa nadal czeka na odpowiedź delegowanego
+            obecna.status = StatusRezerwacji.ANULOWANA
+            _ustaw_propozycje(s, z, None)
+            ktx.opis = f"Delegowany odrzucił propozycję – przedstawiono pozostałe warianty ({len(pozostale)})"
+            ktx.decyzja(
+                Decyzja(
+                    typ=TYP_ODPOWIEDZI,
+                    wybrany_wariant="Odrzucenie propozycji",
+                    liczba_wariantow=len(pozostale),
+                    uzasadnienie=powod or "bez uzasadnienia",
+                )
+            )
+            ktx.wyslij(
+                Typ.POWIADOMIENIE,
+                {
+                    "do": d.id_zolnierza,
+                    "tresc": f"Delegacja {d.id_delegacji}: odrzucono proponowane rozwiązanie. Wybierz jeden "
+                    f"z pozostałych wariantów zastępczych ({len(pozostale)}) do {godzina_lokalna(z.termin_odpowiedzi)}"
+                    f": /app/wnioski/{d.id_delegacji}/zmiana-w-podrozy",
+                },
+            )
+            return
         ktx.decyzja(Decyzja(typ=TYP_ODPOWIEDZI, wybrany_wariant="Odrzucenie", uzasadnienie=powod or "bez uzasadnienia"))
         _przekaz_dyzurnemu(s, d, z, ktx, "Delegowany odrzucił rozwiązanie zastępcze" + (f" ({powod})" if powod else ""))
         return
+
+    id_wariantu = k.dane.get("id_wariantu")
+    if id_wariantu:  # 5a: wybór jednego z pozostałych wariantów
+        wybrany = next((w for w in warianty_zastepcze(s, z, tylko_dostepne=True) if _id(w) == id_wariantu), None)
+        if wybrany is None:
+            raise BladProcesu("Wskazany wariant nie należy do wariantów zastępczych tej zmiany")
+        _ustaw_propozycje(s, z, wybrany)
+    elif propozycja(s, z) is None:
+        raise BladProcesu("Wskaż jeden z wariantów zastępczych")
 
     rozwiazanie = opis_uslugi(s, z, zastepcza=True)
     if z.usluga == "transport":
@@ -480,6 +765,8 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
     else:
         stara.status = StatusRezerwacji.ANULOWANA
     nowa.status = StatusRezerwacji.WYBRANA
+    for pozostaly in warianty_zastepcze(s, z, tylko_dostepne=True):  # S22IT1S0P2-203: niewybrane warianty
+        pozostaly.status = StatusRezerwacji.ANULOWANA
     z.status = StatusZmianyUslugi.ZAAKCEPTOWANA
     zmiany = [f"nowa usługa: {rozwiazanie}"]
     jednostka = jednostka_delegacji(s, d)
@@ -537,7 +824,7 @@ def zmiany_po_terminie(s: Session, chwila: datetime) -> list[str]:
         set(
             s.scalars(
                 select(ZmianaUslugi.id_delegacji).where(
-                    ZmianaUslugi.status == StatusZmianyUslugi.OCZEKUJE, ZmianaUslugi.termin_odpowiedzi <= chwila
+                    ZmianaUslugi.status.in_(CZEKA_PO_TERMINIE), ZmianaUslugi.termin_odpowiedzi <= chwila
                 )
             )
         )
@@ -550,12 +837,22 @@ def przekaz_po_terminie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
     po_terminie = [
         z
         for z in zmiany_uslug(s, d)
-        if z.status == StatusZmianyUslugi.OCZEKUJE and z.termin_odpowiedzi and z.termin_odpowiedzi <= chwila
+        if z.status in CZEKA_PO_TERMINIE and z.termin_odpowiedzi and z.termin_odpowiedzi <= chwila
     ]
     if not po_terminie:
         ktx.opis = "Brak zmian czekających po terminie – kontrola nie jest potrzebna"
         return
     for z in po_terminie:
+        if z.status == StatusZmianyUslugi.DO_ZATWIERDZENIA:  # S22IT1S0P2-203 (2a): przełożony nie zdecydował
+            ktx.decyzja(
+                Decyzja(
+                    typ=TYP_ZATWIERDZENIA,
+                    wybrany_wariant="Brak decyzji przełożonego",
+                    uzasadnienie=f"Termin {godzina_lokalna(z.termin_odpowiedzi)} minął bez decyzji przełożonego",
+                )
+            )
+            _przekaz_dyzurnemu(s, d, z, ktx, "Brak zatwierdzenia planu zastępczego przez przełożonego w terminie")
+            continue
         ktx.decyzja(
             Decyzja(
                 typ=TYP_ODPOWIEDZI,
