@@ -1066,6 +1066,9 @@ def opis_zmiany(s: Session, z) -> dict:
         "status": z.status,
         "id_dyzurnego": z.id_dyzurnego,
         # S22IT1S0P2-203: powód wyboru propozycji, pewność modelu i pozostałe warianty (wybór po odrzuceniu)
+        "id_propozycji": (obecna.id_przejazdu if isinstance(obecna, Przejazd) else obecna.id_zakwaterowania)
+        if obecna is not None
+        else None,
         "uzasadnienie": obecna.uzasadnienie if obecna is not None else None,
         "powod_wyboru": powod_wyboru(obecna),
         "pewnosc_ai": z.pewnosc_ai,
@@ -1092,6 +1095,9 @@ class OdpowiedzNaZmianeIn(BaseModel):
     akceptacja: bool
     uzasadnienie: str = Field("", max_length=500)
     id_wariantu: int | None = Field(None, gt=0)  # S22IT1S0P2-203 (5a): wybór z pozostałych wariantów
+    # S22IT1S0P2-203 (4a): czego dotyczy odrzucenie – bieżąca propozycja albo wszystkie warianty
+    id_odrzucanego: int | None = Field(None, gt=0)
+    odrzuc_wszystkie: bool = False
 
 
 async def przyjmij_odpowiedz_na_zmiane(
@@ -1115,6 +1121,14 @@ async def przyjmij_odpowiedz_na_zmiane(
             raise HTTPException(409, "Wskazany wariant nie jest już dostępny – wybierz inny z listy")
         if odpowiedz.id_wariantu is None and propozycja(s, z) is None:
             raise HTTPException(409, "Wybierz jeden z pozostałych wariantów zastępczych")
+    elif not odpowiedz.odrzuc_wszystkie:  # odrzucenie bieżącej propozycji – wiadomo, której
+        obecna = propozycja(s, z)
+        if obecna is None:
+            raise HTTPException(409, "Wybierz jeden z pozostałych wariantów albo odrzuć wszystkie")
+        id_obecnej = obecna.id_przejazdu if isinstance(obecna, Przejazd) else obecna.id_zakwaterowania
+        if odpowiedz.id_odrzucanego not in (None, id_obecnej):
+            raise HTTPException(409, "Propozycja już się zmieniła – odśwież stronę")
+        odpowiedz = odpowiedz.model_copy(update={"id_odrzucanego": id_obecnej})
     await broker.publikuj(
         Komunikat(
             typ=Typ.DECYZJA_ZMIANY_USLUGI,

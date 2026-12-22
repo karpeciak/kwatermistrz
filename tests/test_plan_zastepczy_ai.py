@@ -8,6 +8,7 @@ Testy nie łączą się z modelem – `KlientTestowy` (tests/pomoc_ai.py) zwraca
 """
 
 import json
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +21,7 @@ from test_zmiana_w_podrozy import (
     DYZURNY,
     PRZELOZONY,
     BrokerZHistoria,
+    cykl,
     dostarcz,
     przejazd,
     utworz,
@@ -29,15 +31,16 @@ from test_zmiana_w_podrozy import (
 
 from kwatermistrz import ai
 from kwatermistrz.agents.zmiana_w_podrozy import (
+    CZAS_NA_ZATWIERDZENIE,
     MAKS_WARIANTOW,
     TYP_ROZWIAZANIA,
     TYP_ZATWIERDZENIA,
     warianty_zastepcze,
 )
 from kwatermistrz.api.main import app, get_broker
-from kwatermistrz.db import sesja
+from kwatermistrz.db import sesja, teraz
 from kwatermistrz.messaging import Komunikat, Typ
-from kwatermistrz.models import LogDecyzji, StatusRezerwacji, StatusZmianyUslugi, ZmianaUslugi
+from kwatermistrz.models import LogDecyzji, LogOperacji, StatusRezerwacji, StatusZmianyUslugi, ZmianaUslugi
 from kwatermistrz.rekomendacje_ai import ZNACZNIK_AI
 
 
@@ -64,6 +67,19 @@ def ids_wariantow() -> list[int]:
 def decyzje(typ: str) -> list[LogDecyzji]:
     with sesja() as s:
         wynik = list(s.scalars(select(LogDecyzji).where(LogDecyzji.typ_decyzji == typ).order_by(LogDecyzji.id_decyzji)))
+        s.expunge_all()
+        return wynik
+
+
+def odpowiedzi_delegowanego() -> list[LogOperacji]:
+    with sesja() as s:
+        wynik = list(
+            s.scalars(
+                select(LogOperacji)
+                .where(LogOperacji.operacja == "Odpowiedź na rozwiązanie zastępcze")
+                .order_by(LogOperacji.id_operacji)
+            )
+        )
         s.expunge_all()
         return wynik
 
@@ -184,11 +200,31 @@ def test_niska_pewnosc_przekazuje_propozycje_przelozonemu_przed_wyslaniem(broker
     odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.6}))
 
     z = zmiany()[0]
-    assert z.status == StatusZmianyUslugi.DO_ZATWIERDZENIA and z.termin_odpowiedzi is None
-    assert broker.powiadomienia(DELEGOWANY) == []  # przed zatwierdzeniem delegowany nic nie dostaje
+    assert z.status == StatusZmianyUslugi.DO_ZATWIERDZENIA
+    assert teraz() < z.termin_odpowiedzi <= teraz() + CZAS_NA_ZATWIERDZENIE  # termin przełożonego
     (tresc,) = broker.powiadomienia(PRZELOZONY)
     assert "pewność wyboru (60%)" in tresc and "poniżej progu 75%" in tresc
-    assert f"/app/wnioski/{DEL}/zmiana-w-podrozy" in tresc
+    assert f"/app/wnioski/{DEL}/zmiana-w-podrozy" in tresc and "sprawę przejmie osoba dyżurna" in tresc
+    (informacja,) = broker.powiadomienia(DELEGOWANY)  # delegowany wie, że propozycja jest sprawdzana
+    assert "sprawdza teraz przełożony" in informacja and "Odpowiedz do" not in informacja
+
+
+def test_brak_decyzji_przelozonego_w_terminie_przekazuje_sprawe_dyzurnemu(broker):
+    """Uwaga z przeglądu #78: sprawa nie może utknąć u przełożonego."""
+    odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.6}))
+    cykl(broker)
+    assert zmiany()[0].status == StatusZmianyUslugi.DO_ZATWIERDZENIA  # termin jeszcze nie minął
+
+    with sesja() as s:
+        s.get(ZmianaUslugi, zmiany()[0].id_zmiany).termin_odpowiedzi = teraz() - timedelta(minutes=1)
+    cykl(broker)
+
+    (z,) = zmiany()
+    assert z.status == StatusZmianyUslugi.U_DYZURNEGO and z.id_dyzurnego == DYZURNY
+    assert all(przejazd(i).status == StatusRezerwacji.ANULOWANA for i in ids_wariantow())
+    assert any("Brak zatwierdzenia planu zastępczego" in t for t in broker.powiadomienia(DYZURNY))
+    assert any("przekazano osobie dyżurnej" in t for t in broker.powiadomienia(DELEGOWANY))
+    assert [d.wybrany_wariant for d in decyzje(TYP_ZATWIERDZENIA)] == ["Brak decyzji przełożonego"]
 
 
 def test_zgoda_przelozonego_wysyla_propozycje_delegowanemu(broker):
@@ -199,7 +235,7 @@ def test_zgoda_przelozonego_wysyla_propozycje_delegowanemu(broker):
     z = zmiany()[0]
     assert z.status == StatusZmianyUslugi.OCZEKUJE and z.termin_odpowiedzi is not None
     assert z.id_przejazdu_zastepczego == ids_wariantow()[1]
-    (tresc,) = broker.powiadomienia(DELEGOWANY)
+    tresc = broker.powiadomienia(DELEGOWANY)[-1]
     assert tresc.startswith("Propozycja zatwierdzona przez przełożonego.") and TEKST in tresc
     (wpis,) = decyzje(TYP_ZATWIERDZENIA)
     assert wpis.wybrany_wariant == "Zgoda" and PRZELOZONY in wpis.uzasadnienie
@@ -284,10 +320,55 @@ def test_odrzucenie_wszystkich_wariantow_przekazuje_sprawe_dyzurnemu(broker):
     odwolanie_powrotu(broker, KlientTestowy({"wariant": 1, "uzasadnienie": TEKST, "pewnosc": 0.9}))
 
     odpowiedz(broker, akceptacja=False)
-    odpowiedz(broker, akceptacja=False)
+    odpowiedz(broker, akceptacja=False, odrzuc_wszystkie=True)
 
     assert zmiany()[0].status == StatusZmianyUslugi.U_DYZURNEGO
     assert all(przejazd(i).status == StatusRezerwacji.ANULOWANA for i in ids_wariantow())
+
+
+def test_ponowione_odrzucenie_propozycji_nie_pomija_listy_wariantow(broker):
+    """Uwaga z przeglądu #78: podwójne kliknięcie „Odrzucam” nie może odrzucić wszystkich wariantów."""
+    odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.9}))
+    warianty = ids_wariantow()
+
+    odpowiedz(broker, akceptacja=False, id_odrzucanego=warianty[1])
+    odpowiedz(broker, akceptacja=False, id_odrzucanego=warianty[1])  # ten sam komunikat drugi raz
+    odpowiedz(broker, akceptacja=False)  # komunikat bez wskazania – brak bieżącej propozycji
+
+    z = zmiany()[0]
+    assert z.status == StatusZmianyUslugi.OCZEKUJE and z.id_przejazdu_zastepczego is None
+    assert [przejazd(i).status for i in warianty].count(StatusRezerwacji.ZASTEPCZA) == len(warianty) - 1
+    operacje = odpowiedzi_delegowanego()
+    assert [o.wynik for o in operacje] == ["Sukces"] * 3  # ponowienia pominięte bez błędu agenta
+    assert all("nieaktualnej propozycji" in o.komunikat for o in operacje[1:])
+
+
+def test_odrzucenie_nieaktualnej_propozycji_jest_pomijane(broker):
+    odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.9}))
+    warianty = ids_wariantow()
+
+    odpowiedz(broker, akceptacja=False, id_odrzucanego=warianty[0])  # propozycją jest wariant 2, nie 1
+
+    z = zmiany()[0]
+    assert z.id_przejazdu_zastepczego == warianty[1] and z.data_odpowiedzi is None
+    assert all(przejazd(i).status == StatusRezerwacji.ZASTEPCZA for i in warianty)
+    (operacja,) = odpowiedzi_delegowanego()
+    assert operacja.wynik == "Sukces" and "nieaktualnej propozycji" in operacja.komunikat
+
+
+def test_api_odrzucenia_wskazuje_propozycje_albo_wszystkie(klient, broker):
+    odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.9}))
+    warianty = ids_wariantow()
+    zaloguj_z_csrf(klient, DELEGOWANY)
+    url = f"/delegacje/{DEL}/odpowiedz-na-zmiane"
+    cialo = {"id_zmiany": zmiany()[0].id_zmiany, "akceptacja": False}
+
+    assert klient.post(url, json={**cialo, "id_odrzucanego": warianty[0]}).status_code == 409  # nieaktualna
+    assert klient.post(url, json=cialo).status_code == 202
+    assert broker.wyslane[-1].dane["id_odrzucanego"] == warianty[1]  # API dopisuje bieżącą propozycję
+    dostarcz(broker)
+    assert klient.post(url, json=cialo).status_code == 409  # teraz trzeba wybrać wariant albo odrzucić wszystkie
+    assert klient.post(url, json={**cialo, "odrzuc_wszystkie": True}).status_code == 202
 
 
 def test_api_po_odrzuceniu_wymaga_wskazania_dostepnego_wariantu(klient, broker):
@@ -310,9 +391,10 @@ def test_ekran_pokazuje_uzasadnienie_ai_a_po_odrzuceniu_liste_wariantow(klient, 
     strona = klient.get(f"/app/wnioski/{DEL}/zmiana-w-podrozy").text
     assert "Dlaczego ten wariant" in strona and 'class="znacznik-ai"' in strona and TEKST in strona
     assert "Odrzucam – pokaż inne warianty" in strona and ZNACZNIK_AI not in strona
+    assert f'name="id_odrzucanego" value="{ids_wariantow()[1]}"' in strona
 
     odpowiedz(broker, akceptacja=False)
     strona = klient.get(f"/app/wnioski/{DEL}/zmiana-w-podrozy").text
     assert "Pozostałe warianty zastępcze – wybierz jeden" in strona
     assert strona.count('name="id_wariantu"') == len(ids_wariantow()) - 1
-    assert "Odrzucam wszystkie – przekaż osobie dyżurnej" in strona
+    assert 'value="odrzucam_wszystkie"' in strona and "Odrzucam wszystkie – przekaż osobie dyżurnej" in strona

@@ -29,9 +29,11 @@ S22IT1S0P2-203 – plan zastępczy z użyciem AI (podzadania 204–207):
   albo zła odpowiedź oznacza wybór według reguł; decyzja w logu z uzasadnieniem i pewnością,
 - dopiero wtedy delegowany dostaje powiadomienie z propozycją i powodem wyboru,
 - 2a: pewność poniżej `audit.PROG_PEWNOSCI` – propozycja czeka na przełożonego (`DO_ZATWIERDZENIA`,
-  `zatwierdz_plan_zastepczy`), a delegowany dostaje ją po zgodzie,
-- 4a–5a: odrzucenie propozycji pokazuje pozostałe warianty do wyboru (`id_wariantu` w odpowiedzi); odrzucenie
-  wszystkich – sprawa u osoby dyżurnej.
+  `zatwierdz_plan_zastepczy`) do `CZAS_NA_ZATWIERDZENIE`; delegowany od razu wie, że propozycja jest sprawdzana,
+  dostaje ją po zgodzie, a bez decyzji w terminie sprawę przejmuje osoba dyżurna,
+- 4a–5a: odrzucenie propozycji (`id_odrzucanego`) pokazuje pozostałe warianty do wyboru (`id_wariantu`
+  w odpowiedzi); odrzucenie wszystkich (`odrzuc_wszystkie`) – sprawa u osoby dyżurnej. Odrzucenie, które nie pasuje
+  do bieżącego stanu (np. ponowione kliknięcie), jest pomijane.
 """
 
 from dataclasses import replace
@@ -71,6 +73,9 @@ from .zmiana_przejazdu import dostepny_budzet, poprawne_polaczenie, trasa_przeja
 USLUGI = ("transport", "zakwaterowanie")
 RODZAJE_ZDARZEN = ("odwołanie", "opóźnienie", "zmiana terminu", "brak dostępności")
 CZAS_NA_ODPOWIEDZ = timedelta(hours=2)  # termin odpowiedzi delegowanego na rozwiązanie zastępcze
+# S22IT1S0P2-203 (2a): termin przełożonego na zatwierdzenie planu – po nim sprawa trafia do osoby dyżurnej
+CZAS_NA_ZATWIERDZENIE = timedelta(hours=1)
+CZEKA_PO_TERMINIE = (StatusZmianyUslugi.OCZEKUJE, StatusZmianyUslugi.DO_ZATWIERDZENIA)
 ZAPAS_NA_DOJSCIE = timedelta(minutes=30)  # przejazd zastępczy musi odjeżdżać najwcześniej za tyle
 KONTROLA_ODPOWIEDZI = "kontrola.odpowiedz_na_zmiane"  # wewnętrzny typ zadania cyklicznego
 TYP_ROZWIAZANIA = "Rozwiązanie zastępcze w podróży"
@@ -597,7 +602,7 @@ def _do_zatwierdzenia(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst) 
         _przekaz_dyzurnemu(s, d, z, ktx, "Niska pewność wyboru wariantu zastępczego, brak przełożonego w ewidencji")
         return
     z.status = StatusZmianyUslugi.DO_ZATWIERDZENIA
-    z.termin_odpowiedzi = None  # termin dla delegowanego biegnie od zgody przełożonego
+    z.termin_odpowiedzi = teraz() + CZAS_NA_ZATWIERDZENIE  # termin przełożonego; delegowany dostaje nowy po zgodzie
     ktx.ostrzezenie(f"Pewność wyboru {z.pewnosc_ai:.2f} poniżej {PROG_PEWNOSCI} – propozycja u przełożonego")
     ktx.wyslij(
         Typ.POWIADOMIENIE,
@@ -605,8 +610,17 @@ def _do_zatwierdzenia(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst) 
             "do": przelozony,
             "tresc": f"Delegacja {d.id_delegacji} (w trakcie): {opis_zdarzenia(s, z)}. System proponuje "
             f"{opis_uslugi(s, z, zastepcza=True)}, ale pewność wyboru ({z.pewnosc_ai:.0%}) jest poniżej progu "
-            f"{PROG_PEWNOSCI:.0%}. Zatwierdź propozycję przed wysłaniem jej delegowanemu: "
-            f"/app/wnioski/{d.id_delegacji}/zmiana-w-podrozy",
+            f"{PROG_PEWNOSCI:.0%}. Zatwierdź propozycję do {godzina_lokalna(z.termin_odpowiedzi)} – po tym czasie "
+            f"sprawę przejmie osoba dyżurna: /app/wnioski/{d.id_delegacji}/zmiana-w-podrozy",
+        },
+    )
+    ktx.wyslij(
+        Typ.POWIADOMIENIE,
+        {
+            "do": d.id_zolnierza,
+            "tresc": f"Delegacja {d.id_delegacji}: {opis_zdarzenia(s, z)}. System przygotował rozwiązanie zastępcze, "
+            "które sprawdza teraz przełożony – dostaniesz je po zatwierdzeniu. Jeśli przełożony nie zdecyduje do "
+            f"{godzina_lokalna(z.termin_odpowiedzi)}, sprawę przejmie osoba dyżurna jednostki.",
         },
     )
 
@@ -667,12 +681,20 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         ktx.opis = f"Zmiana ma status „{z.status}” – odpowiedź nie jest już potrzebna"
         return
     chwila = teraz()
+    obecna = propozycja(s, z)
+    odrzuc_wszystkie = bool(k.dane.get("odrzuc_wszystkie"))
+    if (
+        not k.dane.get("akceptacja")
+        and not odrzuc_wszystkie
+        and (obecna is None or k.dane.get("id_odrzucanego") not in (None, _id(obecna)))
+    ):  # S22IT1S0P2-203: odrzucenie innej propozycji niż bieżąca (np. ponowione kliknięcie) – bez zmian
+        ktx.opis = "Odrzucenie dotyczy nieaktualnej propozycji – stan sprawy bez zmian"
+        return
     z.data_odpowiedzi = chwila
     if not k.dane.get("akceptacja"):
         powod = str(k.dane.get("uzasadnienie") or "").strip()
-        obecna = propozycja(s, z)
         pozostale = [w for w in warianty_zastepcze(s, z, tylko_dostepne=True) if w is not obecna]
-        if obecna is not None and pozostale:  # 4a–5a: pozostałe warianty zastępcze do wyboru
+        if not odrzuc_wszystkie and pozostale:  # 4a–5a: pozostałe warianty zastępcze do wyboru
             z.data_odpowiedzi = None  # sprawa nadal czeka na odpowiedź delegowanego
             obecna.status = StatusRezerwacji.ANULOWANA
             _ustaw_propozycje(s, z, None)
@@ -802,7 +824,7 @@ def zmiany_po_terminie(s: Session, chwila: datetime) -> list[str]:
         set(
             s.scalars(
                 select(ZmianaUslugi.id_delegacji).where(
-                    ZmianaUslugi.status == StatusZmianyUslugi.OCZEKUJE, ZmianaUslugi.termin_odpowiedzi <= chwila
+                    ZmianaUslugi.status.in_(CZEKA_PO_TERMINIE), ZmianaUslugi.termin_odpowiedzi <= chwila
                 )
             )
         )
@@ -815,12 +837,22 @@ def przekaz_po_terminie(s: Session, k: Komunikat, ktx: Kontekst) -> None:
     po_terminie = [
         z
         for z in zmiany_uslug(s, d)
-        if z.status == StatusZmianyUslugi.OCZEKUJE and z.termin_odpowiedzi and z.termin_odpowiedzi <= chwila
+        if z.status in CZEKA_PO_TERMINIE and z.termin_odpowiedzi and z.termin_odpowiedzi <= chwila
     ]
     if not po_terminie:
         ktx.opis = "Brak zmian czekających po terminie – kontrola nie jest potrzebna"
         return
     for z in po_terminie:
+        if z.status == StatusZmianyUslugi.DO_ZATWIERDZENIA:  # S22IT1S0P2-203 (2a): przełożony nie zdecydował
+            ktx.decyzja(
+                Decyzja(
+                    typ=TYP_ZATWIERDZENIA,
+                    wybrany_wariant="Brak decyzji przełożonego",
+                    uzasadnienie=f"Termin {godzina_lokalna(z.termin_odpowiedzi)} minął bez decyzji przełożonego",
+                )
+            )
+            _przekaz_dyzurnemu(s, d, z, ktx, "Brak zatwierdzenia planu zastępczego przez przełożonego w terminie")
+            continue
         ktx.decyzja(
             Decyzja(
                 typ=TYP_ODPOWIEDZI,

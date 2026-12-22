@@ -824,6 +824,7 @@ async def odpowiedz_na_zmiane_w_podrozy(
     odpowiedz: str = Form(""),
     uzasadnienie: str = Form(""),
     id_wariantu: str = Form(""),
+    id_odrzucanego: str = Form(""),
     s: Session = Depends(get_sesja),
     broker: Broker = Depends(get_broker),
     uzytkownik: Zolnierz = Depends(biezacy_uzytkownik),
@@ -839,6 +840,8 @@ async def odpowiedz_na_zmiane_w_podrozy(
             akceptacja=akceptacja,
             uzasadnienie=uzasadnienie,
             id_wariantu=_na_liczbe(id_wariantu) if akceptacja else None,
+            id_odrzucanego=_na_liczbe(id_odrzucanego) if odpowiedz == "odrzucam" else None,
+            odrzuc_wszystkie=odpowiedz == "odrzucam_wszystkie",
         )
         zmiana = next((z for z in zmiany_uslug(s, d) if z.id_zmiany == dane.id_zmiany), None)
         pozostale = opis_zmiany(s, zmiana)["warianty"] if zmiana is not None else []
@@ -856,7 +859,8 @@ async def odpowiedz_na_zmiane_w_podrozy(
     if akceptacja:
         wynik = WYNIK_AKCEPTACJA
     else:
-        wynik = WYNIK_ODRZUCENIE_PROPOZYCJI if mial_propozycje and pozostale else WYNIK_ODRZUCENIE_ZMIANY
+        wybor_z_listy = mial_propozycje and pozostale and not dane.odrzuc_wszystkie
+        wynik = WYNIK_ODRZUCENIE_PROPOZYCJI if wybor_z_listy else WYNIK_ODRZUCENIE_ZMIANY
     return RedirectResponse(f"/app/wnioski/{id_delegacji}/zmiana-w-podrozy?wynik={wynik}", status_code=303)
 
 
