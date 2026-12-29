@@ -4,6 +4,7 @@ x-app: &app
   environment: &app-env
     DATABASE_URL: postgresql+psycopg://kwatermistrz:kwatermistrz@postgres:5432/kwatermistrz
     AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    CENY_EIC: ${CENY_EIC:-false}
     WLACZ_AI: ${WLACZ_AI:-false}
     PODPOWIEDZI_AI_WLACZONE: ${PODPOWIEDZI_AI_WLACZONE:-false}
     ADRES_API_MODELU: ${ADRES_API_MODELU:-}

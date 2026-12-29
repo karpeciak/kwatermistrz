@@ -104,6 +104,12 @@ def bez_zewnetrznego_api(monkeypatch):
     monkeypatch.setattr("kwatermistrz.rozklad_plk.urlopen", zabronione)
     # S22IT1S0P2-239: współrzędne miejscowości z danych przykładowych zamiast Photon
     monkeypatch.setattr("kwatermistrz.odleglosci.wspolrzedne_miejscowosci", atrapa_wspolrzednych)
+    # S22IT1S0P2-247: ceny e-IC – domyślnie wyłączone; testy cen włączają je z atrapą transportu HTTP
+    from kwatermistrz import ceny_eic
+    from kwatermistrz.config import settings
+
+    monkeypatch.setattr(settings, "ceny_eic", False)
+    ceny_eic.wyczysc_bufor()
 
 
 # Przybliżone współrzędne (szerokość, długość) miejscowości z danych przykładowych – atrapa Photon (S22IT1S0P2-239)

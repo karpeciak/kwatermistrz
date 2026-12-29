@@ -91,6 +91,10 @@ class Agent(ABC):
     def zadania_cykliczne(self) -> list[tuple[Komunikat, Obsluga, str]]:
         return []
 
+    async def przed_transakcja(self, k: Komunikat) -> None:
+        """Miejsce na wolne zapytania zewnętrzne przed transakcją obsługi – w osobnym wątku, by nie wstrzymać pętli."""
+        return None
+
     async def na_komunikat(self, message: AbstractIncomingMessage) -> None:
         async with message.process(requeue=False):
             k = Komunikat.z_json(message.body)
@@ -104,6 +108,10 @@ class Agent(ABC):
         ktx = Kontekst(k, operacja)
         ponowienie: Komunikat | None = None
         start = time.perf_counter()
+        try:
+            await self.przed_transakcja(k)
+        except Exception:  # dane pomocnicze – ich brak nie zatrzymuje obsługi komunikatu
+            log.exception("%s: błąd przygotowania danych do %s", self.nazwa, k.typ)
         try:
             with sesja() as s:
                 funkcja(s, k, ktx)
