@@ -52,6 +52,16 @@ INSTRUKCJA_NOCLEGU = (
     'Zwróć JSON {"uzasadnienie": "…", "pewnosc": liczba}.'
 )
 
+INSTRUKCJA_PLANU_ZASTEPCZEGO = (
+    "Jesteś asystentem Agenta Monitorującego w wojskowym systemie delegacji. Delegowany jest w podróży, a dostawca "
+    'zgłosił zmianę (pole "zdarzenie"). Reguły systemu przygotowały ponumerowane warianty zastępcze (pole '
+    '"warianty") – każdy mieści się w limicie i budżecie, koszt policzyły reguły. Wybierz najlepszy wariant dla '
+    "delegowanego (przede wszystkim terminowy dojazd lub dojazd na zajęcia, potem mniej przesiadek, wyższa "
+    "punktualność i bezpieczeństwo, niższy koszt) i napisz prostym językiem po polsku, dlaczego (1–2 zdania, najwyżej "
+    "300 znaków, bez żargonu). Nie podawaj kwot ani godzin innych niż w danych. Pewność obniż, gdy warianty są "
+    'podobne albo dane niepełne. Zwróć JSON {"wariant": numer, "uzasadnienie": "…", "pewnosc": liczba}.'
+)
+
 _BIALE_ZNAKI = re.compile(r"\s+")
 
 
