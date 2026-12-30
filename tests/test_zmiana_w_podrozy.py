@@ -324,9 +324,9 @@ def test_akceptacja_przejazdu_aktualizuje_plan_dokumentacje_i_informuje_przelozo
     (zmiana,) = zmiany()
 
     zaloguj_z_csrf(klient, DELEGOWANY)
-    odp = klient.post(
-        f"/app/wnioski/{DEL}/zmiana-w-podrozy", data={"id_zmiany": str(zmiana.id_zmiany), "odpowiedz": "akceptuje"}
-    )
+    dane = {"id_zmiany": str(zmiana.id_zmiany), "odpowiedz": "akceptuje"}
+    dane["id_wariantu"] = str(zmiana.id_przejazdu_zastepczego)  # S22IT1S0P2-203: wariant pokazany na ekranie
+    odp = klient.post(f"/app/wnioski/{DEL}/zmiana-w-podrozy", data=dane)
     assert odp.status_code == 303
     dostarcz(broker)
 

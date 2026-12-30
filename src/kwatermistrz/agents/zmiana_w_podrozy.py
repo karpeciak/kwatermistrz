@@ -33,7 +33,10 @@ S22IT1S0P2-203 – plan zastępczy z użyciem AI (podzadania 204–207):
   dostaje ją po zgodzie, a bez decyzji w terminie sprawę przejmuje osoba dyżurna,
 - 4a–5a: odrzucenie propozycji (`id_odrzucanego`) pokazuje pozostałe warianty do wyboru (`id_wariantu`
   w odpowiedzi); odrzucenie wszystkich (`odrzuc_wszystkie`) – sprawa u osoby dyżurnej. Odrzucenie, które nie pasuje
-  do bieżącego stanu (np. ponowione kliknięcie), jest pomijane.
+  do bieżącego stanu (np. ponowione kliknięcie), jest pomijane – tak samo akceptacja innego wariantu niż pokazany
+  (`id_wariantu`),
+- kurs zastępczy musi być nadal osiągalny (`aktualny`, zapas `ZAPAS_NA_DOJSCIE`) przy zgodzie przełożonego,
+  przy akceptacji i na liście pozostałych wariantów; gdy odjechał – pozostałe aktualne warianty albo osoba dyżurna.
 """
 
 from dataclasses import replace
@@ -122,6 +125,25 @@ def warianty_zastepcze(s: Session, z: ZmianaUslugi, tylko_dostepne: bool = False
     ids = z.warianty_zastepcze or ([_id(p)] if (p := propozycja(s, z)) is not None else [])
     wynik = [r for r in (s.get(_klasa(z), i) for i in ids) if r is not None]
     return [r for r in wynik if r.status == StatusRezerwacji.ZASTEPCZA] if tylko_dostepne else wynik
+
+
+def odjazd(s: Session, w: Przejazd | Zakwaterowanie | None) -> datetime | None:
+    """Godzina odjazdu kursu zastępczego (czas polski z rozkładu); nocleg i przejazd bez kursu – None."""
+    if not isinstance(w, Przejazd) or not w.id_polaczenia:
+        return None
+    p = s.get(Polaczenie, w.id_polaczenia)
+    return datetime.combine(w.data_przejazdu, p.godzina_odjazdu) if p is not None else None
+
+
+def aktualny(s: Session, w: Przejazd | Zakwaterowanie | None) -> bool:
+    """S22IT1S0P2-203: wariant nadal osiągalny – ten sam zapas na dojście co przy jego wyborze przez reguły."""
+    o = odjazd(s, w)
+    return o is None or o >= teraz_lokalnie() + ZAPAS_NA_DOJSCIE
+
+
+def aktualne_warianty(s: Session, z: ZmianaUslugi) -> list[Przejazd | Zakwaterowanie]:
+    """Warianty zastępcze, które delegowany może jeszcze wybrać (dostępne i osiągalne)."""
+    return [w for w in warianty_zastepcze(s, z, tylko_dostepne=True) if aktualny(s, w)]
 
 
 def _ustaw_propozycje(s: Session, z: ZmianaUslugi, r: Przejazd | Zakwaterowanie | None) -> None:
@@ -602,7 +624,11 @@ def _do_zatwierdzenia(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst) 
         _przekaz_dyzurnemu(s, d, z, ktx, "Niska pewność wyboru wariantu zastępczego, brak przełożonego w ewidencji")
         return
     z.status = StatusZmianyUslugi.DO_ZATWIERDZENIA
-    z.termin_odpowiedzi = teraz() + CZAS_NA_ZATWIERDZENIE  # termin przełożonego; delegowany dostaje nowy po zgodzie
+    # termin przełożonego (delegowany dostaje nowy po zgodzie) – nie później niż kurs przestanie być osiągalny
+    czas = CZAS_NA_ZATWIERDZENIE
+    if (o := odjazd(s, propozycja(s, z))) is not None:
+        czas = max(timedelta(0), min(czas, o - ZAPAS_NA_DOJSCIE - teraz_lokalnie()))
+    z.termin_odpowiedzi = teraz() + czas
     ktx.ostrzezenie(f"Pewność wyboru {z.pewnosc_ai:.2f} poniżej {PROG_PEWNOSCI} – propozycja u przełożonego")
     ktx.wyslij(
         Typ.POWIADOMIENIE,
@@ -645,6 +671,16 @@ def zatwierdz_plan_zastepczy(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         return
     z.status = StatusZmianyUslugi.OCZEKUJE
     z.termin_odpowiedzi = teraz() + CZAS_NA_ODPOWIEDZ
+    if not aktualny(s, propozycja(s, z)):  # kurs odjechał, zanim przełożony zdecydował
+        ktx.decyzja(
+            Decyzja(
+                typ=TYP_ZATWIERDZENIA,
+                wybrany_wariant="Zgoda – propozycja nieaktualna",
+                uzasadnienie=f"Osoba: {k.dane['id_osoby']}; {opis_uslugi(s, z, zastepcza=True)} – odjazd minął",
+            )
+        )
+        _propozycja_nieaktualna(s, d, z, ktx)
+        return
     ktx.opis = f"Przełożony zatwierdził plan zastępczy: {opis_uslugi(s, z, zastepcza=True)}"
     ktx.decyzja(
         Decyzja(
@@ -670,6 +706,30 @@ def _dopisz_do_polecenia(s: Session, d: Delegacja, wpis: dict) -> bool:
     return True
 
 
+def _propozycja_nieaktualna(s: Session, d: Delegacja, z: ZmianaUslugi, ktx: Kontekst) -> None:
+    """Proponowany kurs nie jest już osiągalny – pozostałe aktualne warianty do wyboru albo osoba dyżurna."""
+    nieaktualna = propozycja(s, z)
+    opis = opis_uslugi(s, z, zastepcza=True)
+    if nieaktualna is not None:
+        nieaktualna.status = StatusRezerwacji.ANULOWANA
+    _ustaw_propozycje(s, z, None)
+    pozostale = aktualne_warianty(s, z)
+    if not pozostale:
+        _przekaz_dyzurnemu(s, d, z, ktx, f"Kurs zastępczy {opis} już odjechał, brak innych aktualnych wariantów")
+        return
+    z.data_odpowiedzi = None
+    ktx.ostrzezenie(f"Kurs zastępczy {opis} już odjechał – przedstawiono pozostałe warianty ({len(pozostale)})")
+    ktx.wyslij(
+        Typ.POWIADOMIENIE,
+        {
+            "do": d.id_zolnierza,
+            "tresc": f"Delegacja {d.id_delegacji}: proponowany kurs ({opis}) nie jest już osiągalny. Wybierz jeden "
+            f"z pozostałych wariantów zastępczych ({len(pozostale)}) do {godzina_lokalna(z.termin_odpowiedzi)}: "
+            f"/app/wnioski/{d.id_delegacji}/zmiana-w-podrozy",
+        },
+    )
+
+
 def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
     d = pobierz_delegacje(s, k.id_delegacji)
     if k.dane.get("id_osoby") != d.id_zolnierza:
@@ -690,10 +750,14 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
     ):  # S22IT1S0P2-203: odrzucenie innej propozycji niż bieżąca (np. ponowione kliknięcie) – bez zmian
         ktx.opis = "Odrzucenie dotyczy nieaktualnej propozycji – stan sprawy bez zmian"
         return
+    if k.dane.get("akceptacja") and obecna is not None and k.dane.get("id_wariantu") not in (None, _id(obecna)):
+        # S22IT1S0P2-203: delegowany akceptuje wariant, który widział – nie zmieniony w międzyczasie przez model
+        ktx.opis = "Akceptacja dotyczy innego wariantu niż bieżąca propozycja – stan sprawy bez zmian"
+        return
     z.data_odpowiedzi = chwila
     if not k.dane.get("akceptacja"):
         powod = str(k.dane.get("uzasadnienie") or "").strip()
-        pozostale = [w for w in warianty_zastepcze(s, z, tylko_dostepne=True) if w is not obecna]
+        pozostale = [w for w in aktualne_warianty(s, z) if w is not obecna]
         if not odrzuc_wszystkie and pozostale:  # 4a–5a: pozostałe warianty zastępcze do wyboru
             z.data_odpowiedzi = None  # sprawa nadal czeka na odpowiedź delegowanego
             obecna.status = StatusRezerwacji.ANULOWANA
@@ -722,13 +786,23 @@ def zapisz_odpowiedz(s: Session, k: Komunikat, ktx: Kontekst) -> None:
         return
 
     id_wariantu = k.dane.get("id_wariantu")
-    if id_wariantu:  # 5a: wybór jednego z pozostałych wariantów
+    if obecna is None and id_wariantu:  # 5a: wybór jednego z pozostałych wariantów
         wybrany = next((w for w in warianty_zastepcze(s, z, tylko_dostepne=True) if _id(w) == id_wariantu), None)
         if wybrany is None:
             raise BladProcesu("Wskazany wariant nie należy do wariantów zastępczych tej zmiany")
         _ustaw_propozycje(s, z, wybrany)
-    elif propozycja(s, z) is None:
+    elif obecna is None:
         raise BladProcesu("Wskaż jeden z wariantów zastępczych")
+    if not aktualny(s, propozycja(s, z)):  # S22IT1S0P2-203: kurs odjechał przed akceptacją
+        ktx.decyzja(
+            Decyzja(
+                typ=TYP_ODPOWIEDZI,
+                wybrany_wariant="Akceptacja nieaktualnego kursu",
+                uzasadnienie=f"{opis_uslugi(s, z, zastepcza=True)} – odjazd minął przed akceptacją",
+            )
+        )
+        _propozycja_nieaktualna(s, d, z, ktx)
+        return
 
     rozwiazanie = opis_uslugi(s, z, zastepcza=True)
     if z.usluga == "transport":

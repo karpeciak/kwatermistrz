@@ -58,12 +58,12 @@ from ..agents.zmiana_terminu import delegacje_przedsiewziecia, oczekujaca_zmiana
 from ..agents.zmiana_w_podrozy import (
     RODZAJE_ZDARZEN,
     USLUGI,
+    aktualne_warianty,
     identyfikuj_delegacje,
     opis_uslugi,
     powod_wyboru,
     propozycja,
     przelozony_delegowanego,
-    warianty_zastepcze,
     zmiany_uslug,
 )
 from ..audit import zapisz_operacje
@@ -1074,7 +1074,7 @@ def opis_zmiany(s: Session, z) -> dict:
         "pewnosc_ai": z.pewnosc_ai,
         "warianty": [
             _opis_wariantu_zastepczego(s, z, w)
-            for w in warianty_zastepcze(s, z, tylko_dostepne=True)
+            for w in aktualne_warianty(s, z)  # kursy, które już odjechały, nie trafiają na listę
             if w is not obecna
         ],
     }
@@ -1113,14 +1113,20 @@ async def przyjmij_odpowiedz_na_zmiane(
         raise HTTPException(
             409, "Rozwiązanie nie czeka już na odpowiedź – sprawę zamknięto albo przejęła osoba dyżurna"
         )
-    if odpowiedz.akceptacja:  # S22IT1S0P2-203: po odrzuceniu propozycji trzeba wskazać jeden z pozostałych
-        dostepne = {
-            w.id_przejazdu if isinstance(w, Przejazd) else w.id_zakwaterowania for w in warianty_zastepcze(s, z, True)
-        }
-        if odpowiedz.id_wariantu is not None and odpowiedz.id_wariantu not in dostepne:
-            raise HTTPException(409, "Wskazany wariant nie jest już dostępny – wybierz inny z listy")
-        if odpowiedz.id_wariantu is None and propozycja(s, z) is None:
-            raise HTTPException(409, "Wybierz jeden z pozostałych wariantów zastępczych")
+    if odpowiedz.akceptacja:  # S22IT1S0P2-203: akceptacja wskazuje wariant, który delegowany widział
+        obecna = propozycja(s, z)
+        if odpowiedz.id_wariantu is None:
+            raise HTTPException(409, "Wskaż akceptowany wariant (id_wariantu) – odśwież stronę")
+        if obecna is not None:
+            id_obecnej = obecna.id_przejazdu if isinstance(obecna, Przejazd) else obecna.id_zakwaterowania
+            if odpowiedz.id_wariantu != id_obecnej:
+                raise HTTPException(409, "Propozycja już się zmieniła – odśwież stronę")
+        else:
+            dostepne = {
+                w.id_przejazdu if isinstance(w, Przejazd) else w.id_zakwaterowania for w in aktualne_warianty(s, z)
+            }
+            if odpowiedz.id_wariantu not in dostepne:
+                raise HTTPException(409, "Wskazany wariant nie jest już dostępny – wybierz inny z listy")
     elif not odpowiedz.odrzuc_wszystkie:  # odrzucenie bieżącej propozycji – wiadomo, której
         obecna = propozycja(s, z)
         if obecna is None:

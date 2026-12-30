@@ -63,7 +63,11 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="id_zmiany" value="{{ oczekujaca.id_zmiany }}">
     {# S22IT1S0P2-203: odrzucenie dotyczy tej propozycji – ponowione kliknięcie nie odrzuci kolejnych wariantów #}
-    {% if oczekujaca.id_propozycji %}<input type="hidden" name="id_odrzucanego" value="{{ oczekujaca.id_propozycji }}">{% endif %}
+    {% if oczekujaca.id_propozycji %}
+    <input type="hidden" name="id_odrzucanego" value="{{ oczekujaca.id_propozycji }}">
+    {# akceptacja dotyczy wariantu pokazanego na tym ekranie – zmieniona w międzyczasie propozycja nie przejdzie #}
+    <input type="hidden" name="id_wariantu" value="{{ oczekujaca.id_propozycji }}">
+    {% endif %}
     {% if not oczekujaca.rozwiazanie_zastepcze and oczekujaca.warianty %}
     <fieldset>
       <legend>Pozostałe warianty zastępcze – wybierz jeden</legend>

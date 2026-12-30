@@ -8,7 +8,8 @@ Testy nie łączą się z modelem – `KlientTestowy` (tests/pomoc_ai.py) zwraca
 """
 
 import json
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,7 @@ from test_zmiana_w_podrozy import (
     DEL,
     DELEGOWANY,
     DYZURNY,
+    POWROT,
     PRZELOZONY,
     BrokerZHistoria,
     cykl,
@@ -35,12 +37,14 @@ from kwatermistrz.agents.zmiana_w_podrozy import (
     MAKS_WARIANTOW,
     TYP_ROZWIAZANIA,
     TYP_ZATWIERDZENIA,
+    ZAPAS_NA_DOJSCIE,
+    odjazd,
     warianty_zastepcze,
 )
 from kwatermistrz.api.main import app, get_broker
 from kwatermistrz.db import sesja, teraz
 from kwatermistrz.messaging import Komunikat, Typ
-from kwatermistrz.models import LogDecyzji, LogOperacji, StatusRezerwacji, StatusZmianyUslugi, ZmianaUslugi
+from kwatermistrz.models import LogDecyzji, LogOperacji, Polaczenie, StatusRezerwacji, StatusZmianyUslugi, ZmianaUslugi
 from kwatermistrz.rekomendacje_ai import ZNACZNIK_AI
 
 
@@ -398,3 +402,169 @@ def test_ekran_pokazuje_uzasadnienie_ai_a_po_odrzuceniu_liste_wariantow(klient, 
     assert "Pozostałe warianty zastępcze – wybierz jeden" in strona
     assert strona.count('name="id_wariantu"') == len(ids_wariantow()) - 1
     assert 'value="odrzucam_wszystkie"' in strona and "Odrzucam wszystkie – przekaż osobie dyżurnej" in strona
+
+
+# ---------------------------------------------------------------- przegląd #78 (2): akceptacja pokazanego wariantu
+
+
+def test_akceptacja_innego_wariantu_niz_biezaca_propozycja_jest_pomijana(broker):
+    """Delegowany widział propozycję reguł, a model zmienił ją przed kliknięciem „Akceptuję”."""
+    odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.9}))
+    widziany = ids_wariantow()[0]  # propozycja reguł – ekran pokazywał ją przed odpowiedzią modelu
+
+    odpowiedz(broker, id_wariantu=widziany)
+
+    z = zmiany()[0]
+    assert z.status == StatusZmianyUslugi.OCZEKUJE and z.id_przejazdu_zastepczego == ids_wariantow()[1]
+    assert all(przejazd(i).status == StatusRezerwacji.ZASTEPCZA for i in ids_wariantow())
+    (operacja,) = odpowiedzi_delegowanego()
+    assert operacja.wynik == "Sukces" and "innego wariantu" in operacja.komunikat
+
+
+def test_api_akceptacji_wymaga_wariantu_pokazanego_na_ekranie(klient, broker):
+    odwolanie_powrotu(broker, KlientTestowy({"wariant": 2, "uzasadnienie": TEKST, "pewnosc": 0.9}))
+    warianty = ids_wariantow()
+    zaloguj_z_csrf(klient, DELEGOWANY)
+    url = f"/delegacje/{DEL}/odpowiedz-na-zmiane"
+    cialo = {"id_zmiany": zmiany()[0].id_zmiany, "akceptacja": True}
+
+    assert klient.post(url, json=cialo).status_code == 409  # bez wskazania wariantu
+    assert klient.post(url, json={**cialo, "id_wariantu": warianty[0]}).status_code == 409  # propozycja się zmieniła
+    assert klient.post(url, json={**cialo, "id_wariantu": warianty[1]}).status_code == 202
+    assert broker.wyslane[-1].dane["id_wariantu"] == warianty[1]
+
+    strona = klient.get(f"/app/wnioski/{DEL}/zmiana-w-podrozy").text
+    assert f'name="id_wariantu" value="{warianty[1]}"' in strona  # formularz wysyła pokazany wariant
+
+
+# ---------------------------------------------------------------- przegląd #78 (2): kurs, który już odjechał
+
+
+class KlientWybierajacy(KlientTestowy):
+    """Model wskazuje wariant według godziny odjazdu; `przed_odpowiedzia` pozwala przestawić zegar testu."""
+
+    def __init__(self, wybierz, pewnosc: float, przed_odpowiedzia=None) -> None:
+        super().__init__({})
+        self.wybierz, self.pewnosc, self.przed_odpowiedzia = wybierz, pewnosc, przed_odpowiedzia
+
+    def zapytaj(self, instrukcja, dane, max_tokens=300):
+        wybrany = self.wybierz(dane["warianty"], key=lambda w: w["odjazd"])
+        if self.przed_odpowiedzia:
+            self.przed_odpowiedzia(wybrany)
+        self.odpowiedzi = [{"wariant": wybrany["numer"], "uzasadnienie": TEKST, "pewnosc": self.pewnosc}]
+        return super().zapytaj(instrukcja, dane, max_tokens)
+
+
+@pytest.fixture
+def rozne_godziny_kursow():
+    """Dodatkowe kursy powrotne – w danych początkowych wszystkie zamienniki odjeżdżają o tej samej godzinie."""
+    with sesja() as s:
+        for id_, godzina in (("T203-RANO", time(8, 0)), ("T203-POLUDNIE", time(12, 0))):
+            s.add(
+                Polaczenie(
+                    id_polaczenia=id_,
+                    skad="Toruń",
+                    dokad="Warszawa",
+                    srodek_transportu="kolej",
+                    przewoznik="Przewoźnik testowy",
+                    godzina_odjazdu=godzina,
+                    godzina_przyjazdu=time(godzina.hour + 3, 0),
+                    czas_min=180,
+                    liczba_przesiadek=0,
+                    koszt=Decimal("5.00"),
+                    punktualnosc=0.95,
+                    ocena_bezpieczenstwa=5,
+                )
+            )
+
+
+@pytest.fixture
+def zegar(monkeypatch):
+    """Czas polski w agencie zmian w podróży (rozkład jazdy) – domyślnie rzeczywisty."""
+    stan = {"chwila": None}
+    prawdziwy = __import__("kwatermistrz.db", fromlist=["teraz_lokalnie"]).teraz_lokalnie
+    monkeypatch.setattr("kwatermistrz.agents.zmiana_w_podrozy.teraz_lokalnie", lambda: stan["chwila"] or prawdziwy())
+    return stan
+
+
+def przed_odjazdem_propozycji(zegar, minut: int) -> None:
+    """Ustawia zegar na `minut` przed odjazdem bieżącej propozycji (poniżej zapasu na dojście = nieosiągalna)."""
+    with sesja() as s:
+        o = odjazd(s, przejazd(zmiany()[0].id_przejazdu_zastepczego))
+    zegar["chwila"] = o - timedelta(minutes=minut)
+
+
+def test_zgoda_przelozonego_na_kurs_ktory_odjechal_pokazuje_pozostale_warianty(broker, zegar, rozne_godziny_kursow):
+    odwolanie_powrotu(broker, KlientWybierajacy(min, pewnosc=0.6))
+    nieaktualny = zmiany()[0].id_przejazdu_zastepczego
+    przed_odjazdem_propozycji(zegar, minut=ZAPAS_NA_DOJSCIE.seconds // 60 - 1)  # 29 min – za mało na dojście
+
+    zatwierdz(broker)
+
+    z = zmiany()[0]
+    assert z.status == StatusZmianyUslugi.OCZEKUJE and z.id_przejazdu_zastepczego is None
+    assert przejazd(nieaktualny).status == StatusRezerwacji.ANULOWANA
+    assert "nie jest już osiągalny" in broker.powiadomienia(DELEGOWANY)[-1]
+    assert [d.wybrany_wariant for d in decyzje(TYP_ZATWIERDZENIA)] == ["Zgoda – propozycja nieaktualna"]
+    with sesja() as s:
+        zmiana = s.get(ZmianaUslugi, z.id_zmiany)
+        pozostale = [odjazd(s, w) for w in warianty_zastepcze(s, zmiana, True)]
+    assert pozostale and all(o is not None for o in pozostale)
+
+
+def test_zgoda_gdy_wszystkie_kursy_odjechaly_przekazuje_sprawe_dyzurnemu(broker, zegar, rozne_godziny_kursow):
+    odwolanie_powrotu(broker, KlientWybierajacy(max, pewnosc=0.6))  # najpóźniejszy kurs
+    przed_odjazdem_propozycji(zegar, minut=1)
+
+    zatwierdz(broker)
+
+    assert zmiany()[0].status == StatusZmianyUslugi.U_DYZURNEGO
+    assert all(przejazd(i).status == StatusRezerwacji.ANULOWANA for i in ids_wariantow())
+    assert any("już odjechał" in t for t in broker.powiadomienia(DYZURNY))
+
+
+def test_akceptacja_kursu_ktory_odjechal_nie_zmienia_planu(broker, zegar, rozne_godziny_kursow):
+    ids = odwolanie_powrotu(broker, KlientWybierajacy(min, pewnosc=0.9))
+    nieaktualny = zmiany()[0].id_przejazdu_zastepczego
+    przed_odjazdem_propozycji(zegar, minut=5)
+
+    odpowiedz(broker, id_wariantu=nieaktualny)
+
+    z = zmiany()[0]
+    assert z.status == StatusZmianyUslugi.OCZEKUJE and z.id_przejazdu_zastepczego is None
+    assert przejazd(nieaktualny).status == StatusRezerwacji.ANULOWANA
+    assert przejazd(ids["powrot"]).status != StatusRezerwacji.ANULOWANA  # plan nie dostał nieaktualnego kursu
+    assert "nie jest już osiągalny" in broker.powiadomienia(DELEGOWANY)[-1]
+
+
+def test_lista_pozostalych_wariantow_pomija_kursy_ktore_odjechaly(klient, broker, zegar, rozne_godziny_kursow):
+    odwolanie_powrotu(broker, KlientWybierajacy(max, pewnosc=0.9))  # propozycją najpóźniejszy kurs
+    odpowiedz(broker, akceptacja=False)  # lista pozostałych wariantów
+    with sesja() as s:
+        zmiana = s.get(ZmianaUslugi, zmiany()[0].id_zmiany)
+        po_odjezdzie = sorted(warianty_zastepcze(s, zmiana, True), key=lambda w: odjazd(s, w))
+        najwczesniejszy, odjazd_pierwszego = po_odjezdzie[0].id_przejazdu, odjazd(s, po_odjezdzie[0])
+        pozniejsze = [w.id_przejazdu for w in po_odjezdzie if odjazd(s, w) > odjazd_pierwszego]
+    zegar["chwila"] = odjazd_pierwszego - timedelta(minutes=10)
+    zaloguj_z_csrf(klient, DELEGOWANY)
+    url = f"/delegacje/{DEL}/odpowiedz-na-zmiane"
+    cialo = {"id_zmiany": zmiany()[0].id_zmiany, "akceptacja": True}
+
+    strona = klient.get(f"/app/wnioski/{DEL}/zmiana-w-podrozy").text
+    assert f'name="id_wariantu" value="{najwczesniejszy}"' not in strona
+    assert klient.post(url, json={**cialo, "id_wariantu": najwczesniejszy}).status_code == 409
+    assert pozniejsze and f'name="id_wariantu" value="{pozniejsze[0]}"' in strona
+
+
+def test_termin_przelozonego_konczy_sie_przed_odjazdem_propozycji(broker, zegar, rozne_godziny_kursow):
+    def odjazd_za_50_minut(wybrany):
+        godzina = datetime.strptime(wybrany["odjazd"], "%H:%M").time()
+        zegar["chwila"] = datetime.combine(POWROT, godzina) - timedelta(minutes=50)
+
+    zegar["chwila"] = datetime.combine(POWROT, time(0, 0))  # rano w dniu powrotu – wszystkie kursy osiągalne
+    odwolanie_powrotu(broker, KlientWybierajacy(min, pewnosc=0.6, przed_odpowiedzia=odjazd_za_50_minut))
+
+    z = zmiany()[0]
+    assert z.status == StatusZmianyUslugi.DO_ZATWIERDZENIA
+    zostalo = z.termin_odpowiedzi - teraz()
+    assert timedelta(minutes=19) < zostalo <= timedelta(minutes=20)  # 50 min do odjazdu − 30 min zapasu
