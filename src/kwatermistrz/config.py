@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     plk_api_url: str = "https://pdp-api.plk-sa.pl"
     klucz_api_plk: SecretStr | None = None
     klucz_api_liteapi: SecretStr | None = None
+    # S22IT1S0P2-247: ceny biletów PKP Intercity z e-IC (bez klucza). Domyślnie wyłączone – koszt ze stawki za km;
+    # na produkcji włącza PO po sprawdzeniu regulaminu serwisu (CENY_EIC=true)
+    ceny_eic: bool = False
 
 
 settings = Settings()

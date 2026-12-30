@@ -25,7 +25,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit import Decyzja
-from ..koszty_przejazdu import przelicz_koszty, zaangazuj_koszt_przejazdu
+from ..ceny_eic import pobierz_trasy
+from ..config import settings
+from ..db import sesja
+from ..koszty_przejazdu import przelicz_koszty, trasy_cen_eic, zaangazuj_koszt_przejazdu
 from ..messaging import Komunikat, Typ
 from ..models import (
     Delegacja,
@@ -201,8 +204,8 @@ def zapisz_koszty(s: Session, d: Delegacja, ktx: Kontekst) -> None:
             Decyzja(
                 typ=TYP_KOSZTU,
                 wybrany_wariant=f"Przeliczono warianty: {len(zmiany)}",
-                uzasadnienie="Koszt = odległość trasy × stawka za km (stawki.py, wartości przykładowe): "
-                + "; ".join(zmiany),
+                uzasadnienie="Koszt = cena biletu z e-IC dla PKP Intercity (S22IT1S0P2-247), w pozostałych "
+                "przypadkach odległość trasy × stawka za km (stawki.py, wartości przykładowe): " + "; ".join(zmiany),
                 liczba_wariantow=len(zmiany),
             )
         )
@@ -270,6 +273,19 @@ class AgentTransportu(Agent):
             Typ.WYBOR_TRANSPORTU: (self.zapisz_wybor, "Zapis wybranego wariantu podróży"),
             Typ.PROPOZYCJA_TRANSPORTU: (self.dodaj_wariant, "Dodanie sprawdzonej oferty przejazdu"),
         }
+
+    async def przed_transakcja(self, k: Komunikat) -> None:
+        """S22IT1S0P2-247: ceny e-IC do bufora – oba kierunki równolegle, w wątkach, poza pętlą agentów i bez sesji."""
+        if not settings.ceny_eic or k.typ not in (Typ.ZADANIE_TRANSPORTU, Typ.PROPOZYCJA_TRANSPORTU):
+            return
+        with sesja() as s:
+            d = s.get(Delegacja, k.id_delegacji)
+            if k.typ == Typ.ZADANIE_TRANSPORTU:
+                trasy = trasy_cen_eic(s, d)
+            else:
+                trasy = trasy_cen_eic(s, d, k.dane.get("kierunek"), k.dane.get("data_przejazdu"))
+        if trasy:
+            await pobierz_trasy(trasy)
 
     def przygotuj_warianty(self, s: Session, k: Komunikat, ktx: Kontekst) -> None:
         odleglosc, powod_braku = odleglosc_trasy(s, s.get(Delegacja, k.id_delegacji))

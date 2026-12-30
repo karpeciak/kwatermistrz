@@ -11,11 +11,15 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .ceny_eic import KOMUNIKATY_REZERWY, PREFIKS_ZRODLA, cena_z_bufora, kurs_pkp_ic, opis_ceny, trasa_do_pobrania
+from .config import settings
+from .db import teraz
 from .models import Delegacja, Polaczenie, Przejazd, StatusRezerwacji
 from .przynaleznosc import jednostka_delegacji
 from .stawki import POJAZDY_JEDNOSTKI, STAWKA_KOLEJ_ZA_KM, STAWKA_ZA_KM, SZACUNEK_PRZEJAZDU
@@ -112,13 +116,70 @@ def wyliczenie_przejazdu(s: Session, r: Przejazd, p: Polaczenie | None) -> Wylic
     return wylicz_koszt(r.odleglosc_km, r.srodek_transportu, opis_kursu, liczba_przewozonych(s, r))
 
 
+def cena_z_eic(r: Przejazd) -> bool:
+    """S22IT1S0P2-247: koszt wariantu to cena biletu pobrana z e-IC."""
+    return (r.zrodlo_ceny or "").startswith(PREFIKS_ZRODLA)
+
+
 def opis_kosztu(s: Session, r: Przejazd, p: Polaczenie | None) -> str:
     if oferta_z_cena(r, p):
         return "cena z oferty wprowadzonej przez osobę akceptującą"
+    if cena_z_eic(r):
+        return f"cena biletu z serwisu PKP Intercity ({r.zrodlo_ceny})"
     w = wyliczenie_przejazdu(s, r, p)
     if w is None:
         return "koszt do uzupełnienia – brak odległości trasy"
-    return f"koszt szacunkowy wg stawki za km: {w.opis}; {w.platnik}"
+    uwaga = f"{r.zrodlo_ceny}. " if r.zrodlo_ceny in KOMUNIKATY_REZERWY else ""
+    return f"{uwaga}koszt szacunkowy wg stawki za km: {w.opis}; {w.platnik}"
+
+
+def trasa_kierunku(s: Session, d: Delegacja, kierunek: str) -> tuple[str | None, str | None]:
+    """Miasto jednostki ↔ miejsce delegacji – stacje e-IC wybieramy po miastach trasy delegacji."""
+    jednostka = jednostka_delegacji(s, d)
+    miasto = jednostka.miejscowosc if jednostka is not None else None
+    return (miasto, d.miejsce_docelowe) if kierunek == "Tam" else (d.miejsce_docelowe, miasto)
+
+
+def trasy_cen_eic(
+    s: Session, d: Delegacja | None, kierunek: str | None = None, dzien=None
+) -> list[tuple[tuple[int, str], tuple[int, str], date]]:
+    """S22IT1S0P2-247: trasy, dla których trzeba pobrać ceny e-IC (bez świeżego wpisu w buforze). Bez sieci.
+
+    Bez kierunku – oba kierunki w dniach wyjazdu i powrotu; z kierunkiem – dzień dodawanego połączenia.
+    """
+    if d is None:
+        return []
+    if kierunek is None:
+        dni = (("Tam", d.data_wyjazdu), ("Powrót", d.data_powrotu))
+    else:
+        try:
+            dni = ((kierunek, date.fromisoformat(str(dzien)) if dzien else None),)
+        except ValueError:
+            return []
+    trasy = (trasa_do_pobrania(*trasa_kierunku(s, d, kier), data) for kier, data in dni)
+    return [t for t in trasy if t is not None]
+
+
+def wycen_z_eic(s: Session, d: Delegacja, r: Przejazd, p: Polaczenie | None) -> str | None:
+    """Cena z bufora e-IC dla połączenia PKP IC; zwraca opis zmiany. Bez sieci – bufor wypełnia Agent Transportu."""
+    if not settings.ceny_eic or p is None or r.srodek_transportu != "kolej" or cena_z_eic(r):
+        return None
+    if not kurs_pkp_ic(p.przewoznik, r.numer_kursu):
+        return None
+    skad, dokad = trasa_kierunku(s, d, r.kierunek)
+    cena, komunikat = cena_z_bufora(
+        skad, dokad, datetime.combine(r.data_przejazdu, p.godzina_odjazdu), p.przewoznik, r.numer_kursu
+    )
+    if cena is None:
+        if komunikat and r.zrodlo_ceny != komunikat:
+            r.zrodlo_ceny = komunikat
+            return f"{r.kierunek} {r.id_polaczenia}: {komunikat}"
+        return None
+    r.koszt = r.koszt_indywidualny = cena.cena
+    r.zrodlo_ceny = opis_ceny(cena, teraz())
+    if p.id_polaczenia.startswith("M-"):
+        p.koszt = cena.cena  # połączenie z rozkładu PKP PLK – spójnie z wariantem
+    return f"{r.kierunek} {r.id_polaczenia}: cena biletu {r.zrodlo_ceny}"
 
 
 def przelicz_koszty(s: Session, d: Delegacja) -> list[str]:
@@ -130,6 +191,13 @@ def przelicz_koszty(s: Session, d: Delegacja) -> list[str]:
         p = s.get(Polaczenie, r.id_polaczenia) if r.id_polaczenia else None
         if oferta_z_cena(r, p):
             continue
+        zmiana_ceny = wycen_z_eic(s, d, r, p)
+        if cena_z_eic(r):
+            if zmiana_ceny:
+                zmiany.append(zmiana_ceny)
+            continue  # cena z e-IC zostaje – nie przeliczamy jej stawką za km
+        if zmiana_ceny:
+            zmiany.append(zmiana_ceny)
         w = wyliczenie_przejazdu(s, r, p)
         koszt, na_osobe = (None, None) if w is None else (w.koszt_pojazdu or w.koszt_osoby, w.koszt_osoby)
         if (r.koszt, r.koszt_indywidualny) == (koszt, na_osobe):
